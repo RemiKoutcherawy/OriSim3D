@@ -1,5 +1,3 @@
-// NOSONAR - SonarQube's S2187 test-detection doesn't recognize Deno's Deno.test()/t.step()
-// API as test cases; this file contains 39 t.step() sub-tests for Helper.js.
 import { Model } from "../js/Model.js";
 import { Command } from "../js/Command.js";
 import { Helper } from "../js/Helper.js";
@@ -7,6 +5,7 @@ import { Point } from "../js/Point.js";
 import { Segment } from "../js/Segment.js";
 import { Face } from "../js/Face.js";
 
+import { describe, it } from "node:test";
 import { assertEquals } from "@std/assert";
 
 class MockView3d {
@@ -32,14 +31,14 @@ class MockView3d {
   }
 }
 
-function captureCmds(command: Command) {
-  const cmds: string[] = [];
+function captureCmd(command: Command) {
+  const cmd: string[] = [];
   const original = command.command.bind(command);
   command.command = (cde) => {
-    cmds.push(cde);
+    cmd.push(cde);
     return original(cde);
   };
-  return cmds;
+  return cmd;
 }
 
 function setup() {
@@ -50,8 +49,8 @@ function setup() {
   return { model, command, helper };
 }
 
-Deno.test("Helper Tests", async (t) => {
-  await t.step("id() returns correct identifier strings", () => {
+describe("Helper Tests", () => {
+  it("id() returns correct identifier strings", () => {
     const { model, helper } = setup();
     assertEquals(helper.id(model.points[0]), "p0");
     assertEquals(helper.id(model.segments[0]), "s0");
@@ -59,7 +58,7 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(helper.id(null), "");
   });
 
-  await t.step("down() sets point, segment, or face", () => {
+  it("down() sets point, segment, or face", () => {
     const { model, helper } = setup();
 
     helper.down([model.points[0]], [], [], 10, 20);
@@ -79,40 +78,40 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(helper.downFaces[0], model.faces[0]);
   });
 
-  await t.step("mark P→P: drag is by, left unassigned regardless of drag direction", () => {
+  it("mark P→P: drag is by, left unassigned regardless of drag direction", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
-    const [p0, p1, p2] = model.points;
+    const cmd = captureCmd(command);
+    const [p0, _p1, p2] = model.points;
 
     helper.down([p0], [], [], 0, 0);
     helper.up([p0], [], []);
     assertEquals(p0.select, true);
 
     // p0-p2 is the diagonal: no existing segment between them, so drag is by
-    cmds.length = 0;
+    cmd.length = 0;
     helper.down([p0], [], [], 0, 0);
     helper.currentX = 50;
     helper.currentY = 50; // downward drag
     helper.up([p2], [], []);
-    assertEquals(cmds[0], "by3d p0 p2");
+    assertEquals(cmd[0], "by3d p0 p2");
     assertEquals(model.getSegment(p0, p2)?.assignment, "U");
   });
 
-  await t.step("mark P→P: drag direction (up/down) doesn't change the command", () => {
+  it("mark P→P: drag direction (up/down) doesn't change the command", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const [p0, , p2] = model.points;
 
     helper.down([p0], [], [], 0, 0);
     helper.currentX = 50;
     helper.currentY = -50; // upward drag
     helper.up([p2], [], []);
-    assertEquals(cmds[0], "by3d p0 p2");
+    assertEquals(cmd[0], "by3d p0 p2");
   });
 
-  await t.step("mark P→P: drag falls back to across when the two points already share a segment (by would cut nothing)", () => {
+  it("mark P→P: drag falls back to across when the two points already share a segment (by would cut nothing)", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const [p0, p1] = model.points; // p0-p1 is an existing edge
 
     helper.down([p0], [], [], 0, 0);
@@ -120,11 +119,11 @@ Deno.test("Helper Tests", async (t) => {
     helper.currentY = 50;
     helper.up([p1], [], []);
     // The bisector plane crosses the shared edge at its midpoint, splitting it in two
-    assertEquals(cmds[0], "c3d p0 p1");
+    assertEquals(cmd[0], "c3d p0 p1");
     assertEquals(model.getSegment(p0, p1), undefined);
   });
 
-  await t.step("click on stacked points selects all of them", () => {
+  it("click on stacked points selects all of them", () => {
     const { model, helper } = setup();
     const p0 = model.points[0];
     // Same canvas projection, distinct model point (folded stack)
@@ -148,26 +147,26 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(pExtra.select, false);
   });
 
-  await t.step("double-click on a point sends adjust", () => {
+  it("double-click on a point sends adjust", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const p0 = model.points[0];
 
     helper.down([p0], [], [], 0, 0);
     helper.up([p0], [], []);
     assertEquals(p0.select, true);
 
-    cmds.length = 0;
+    cmd.length = 0;
     helper.touchTime = Date.now();
     helper.lastClickPoints = [p0];
     helper.down([p0], [], [], 0, 0);
     helper.up([p0], [], []);
-    assertEquals(cmds[0], "adjust p0");
+    assertEquals(cmd[0], "adjust p0");
   });
 
-  await t.step("point<->segment: drag direction picks perpendicular vs parallel", () => {
+  it("point<->segment: drag direction picks perpendicular vs parallel", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const [p0, , p2] = model.points; // p2 is the opposite corner, not on s0
     const s0 = model.segments[0]; // p0-p1
 
@@ -176,28 +175,28 @@ Deno.test("Helper Tests", async (t) => {
     helper.currentX = 40;
     helper.currentY = 0;
     helper.up([], [s0], []);
-    assertEquals(cmds[0], "p3d s0 p0");
+    assertEquals(cmd[0], "p3d s0 p0");
 
     // Segment -> point (not on the segment): always the line-onto-point fold
-    cmds.length = 0;
+    cmd.length = 0;
     helper.down([], [s0], [], 0, 0);
     helper.currentX = 40;
     helper.currentY = 0;
     helper.up([p2], [], []);
-    assertEquals(cmds[0], "parallel3d s0 p2");
+    assertEquals(cmd[0], "parallel3d s0 p2");
 
     // Segment -> a point that lies on it: still the parallel gesture (a no-op split)
-    cmds.length = 0;
+    cmd.length = 0;
     helper.down([], [s0], [], 0, 0);
     helper.currentX = 40;
     helper.currentY = 0;
     helper.up([p0], [], []);
-    assertEquals(cmds[0], "parallel3d s0 p0");
+    assertEquals(cmd[0], "parallel3d s0 p0");
   });
 
-  await t.step("point<->segment on 2d canvas sends p2d / parallel2d", () => {
+  it("point<->segment on 2d canvas sends p2d / parallel2d", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const [p0, , p2] = model.points;
     const s0 = model.segments[0];
     helper.currentCanvas = "2d";
@@ -206,24 +205,24 @@ Deno.test("Helper Tests", async (t) => {
     helper.currentX = 40;
     helper.currentY = 0;
     helper.up([], [s0], []);
-    assertEquals(cmds[0], "p2d s0 p0");
+    assertEquals(cmd[0], "p2d s0 p0");
 
-    cmds.length = 0;
+    cmd.length = 0;
     helper.down([], [s0], [], 0, 0);
     helper.currentX = 40;
     helper.currentY = 0;
     helper.up([p2], [], []);
-    assertEquals(cmds[0], "parallel2d s0 p2");
+    assertEquals(cmd[0], "parallel2d s0 p2");
 
-    cmds.length = 0;
+    cmd.length = 0;
     helper.down([], [s0], [], 0, 0);
     helper.currentX = 40;
     helper.currentY = 0;
     helper.up([p0], [], []);
-    assertEquals(cmds[0], "parallel2d s0 p0");
+    assertEquals(cmd[0], "parallel2d s0 p0");
   });
 
-  await t.step("rotationLabel(): pulling the grabbed point toward the axis folds it", () => {
+  it("rotationLabel(): pulling the grabbed point toward the axis folds it", () => {
     const { model, helper } = setup();
     const s0 = model.segments[0]; // canvas (-200,-200)-(200,-200), 200 away from (0,0)
 
@@ -247,7 +246,7 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(helper.rotationLabel(s0, 0, -200, 50, -150), 0);
   });
 
-  await t.step("rotationLabel on 2d uses xf/-yf even when xCanvas is stale", () => {
+  it("rotationLabel on 2d uses xf/-yf even when xCanvas is stale", () => {
     const { model, helper } = setup();
     const f0 = model.faces[0];
     const s0 = model.segments[0]; // bottom edge yf=-200 → drawing y=200
@@ -266,27 +265,27 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(label !== 0 && label !== undefined, true);
   });
 
-  await t.step("mark S→S toggle and bisector", () => {
+  it("mark S→S toggle and bisector", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const [s0, s1] = model.segments;
 
     helper.down([], [s0], [], 0, 0);
     helper.up([], [s0], []);
     assertEquals(s0.select, true);
-    assertEquals(cmds[0], `// selectSegments s0(${Math.round(Segment.length2d(s0))},${Math.round(Segment.length3d(s0))})`);
+    assertEquals(cmd[0], `// selectSegments s0(${Math.round(Segment.length2d(s0))},${Math.round(Segment.length3d(s0))})`);
 
-    cmds.length = 0;
+    cmd.length = 0;
     helper.down([], [s0], [], 0, 0);
     helper.currentX = 40;
     helper.currentY = 40;
     helper.up([], [s1], []);
-    assertEquals(cmds[0], "b3d s0 s1");
+    assertEquals(cmd[0], "b3d s0 s1");
   });
 
-  await t.step("click on a stacked segment arms only the topmost one as axis", () => {
+  it("click on a stacked segment arms only the topmost one as axis", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const s0 = model.segments[0];
     const sExtra = new Segment(s0.p1, s0.p2);
     model.segments.push(sExtra);
@@ -297,12 +296,12 @@ Deno.test("Helper Tests", async (t) => {
     // An axis is a single line: only the topmost of the stack gets armed
     assertEquals(s0.select, true);
     assertEquals(sExtra.select, false);
-    assertEquals(cmds[0], `// selectSegments ${helper.id(s0)}(${Math.round(Segment.length2d(s0))},${Math.round(Segment.length3d(s0))})`);
+    assertEquals(cmd[0], `// selectSegments ${helper.id(s0)}(${Math.round(Segment.length2d(s0))},${Math.round(Segment.length3d(s0))})`);
   });
 
-  await t.step("click on stacked faces selects all of them, toggles off, and logs ids", () => {
+  it("click on stacked faces selects all of them, toggles off, and logs ids", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     // Two overlapping faces in one pile (depth order)
     model.splitBy2d(model.points[0], model.points[2]);
     const f0 = model.faces[0];
@@ -313,14 +312,14 @@ Deno.test("Helper Tests", async (t) => {
     helper.up([], [], stack);
     assertEquals(f0.select, true);
     assertEquals(f1.select, true);
-    assertEquals(cmds[0], `// selectFaces ${helper.id(f0)}(${f0.offset}) ${helper.id(f1)}(${f1.offset})`);
+    assertEquals(cmd[0], `// selectFaces ${helper.id(f0)}(${f0.offset}) ${helper.id(f1)}(${f1.offset})`);
 
-    cmds.length = 0;
+    cmd.length = 0;
     helper.down([], [], stack, 0, 0);
     helper.up([], [], stack);
     assertEquals(f0.select, false);
     assertEquals(f1.select, false);
-    assertEquals(cmds.length, 0);
+    assertEquals(cmd.length, 0);
 
     // Points/segments untouched by the face-stack toggle
     model.points[0].select = true;
@@ -335,9 +334,9 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(model.segments[0].select, true);
   });
 
-  await t.step("mark F→F different faces selects Up front only", () => {
+  it("mark F→F different faces selects Up front only", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     model.splitBy2d(model.points[0], model.points[2]);
     const f0 = model.faces[0];
     const f1 = model.faces[1];
@@ -350,10 +349,10 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(f0.select, false);
     assertEquals(model.points[0].select, true);
     assertEquals(model.segments[0].select, true);
-    assertEquals(cmds[0], `// selectFaces f1(${f1.offset})`);
+    assertEquals(cmd[0], `// selectFaces f1(${f1.offset})`);
   });
 
-  await t.step("empty click clears selection", () => {
+  it("empty click clears selection", () => {
     const { model, helper } = setup();
     model.points[0].select = true;
     model.segments[0].select = true;
@@ -366,9 +365,9 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(model.faces[0].select, false);
   });
 
-  await t.step("fold blocks crease gestures; allows P/S toggle", () => {
+  it("fold blocks crease gestures; allows P/S toggle", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     model.faces[0].select = true;
     const [p0, p1] = model.points;
     const [s0, s1] = model.segments;
@@ -377,25 +376,25 @@ Deno.test("Helper Tests", async (t) => {
     helper.currentX = 50;
     helper.currentY = 50;
     helper.up([p1], [], []);
-    assertEquals(cmds.length, 0);
+    assertEquals(cmd.length, 0);
 
     helper.down([p0], [], [], 0, 0);
     helper.up([p0], [], []);
     assertEquals(p0.select, true);
 
-    cmds.length = 0;
+    cmd.length = 0;
     helper.down([], [s0], [], 0, 0);
     helper.currentX = 40;
     helper.currentY = 40;
     helper.up([], [s1], []);
-    assertEquals(cmds.length, 0);
+    assertEquals(cmd.length, 0);
 
     helper.down([], [s0], [], 0, 0);
     helper.up([], [s0], []);
     assertEquals(s0.select, true);
   });
 
-  await t.step("screenRatioToSegmentT is perspective-correct", () => {
+  it("screenRatioToSegmentT is perspective-correct", () => {
     // Equal depth → screen ratio equals segment parameter
     assertEquals(Helper.screenRatioToSegmentT(0.5, 1, 1), 0.5);
     // Farther endpoint (larger w) → screen midpoint maps before geometric midpoint
@@ -404,9 +403,9 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(Helper.screenRatioToSegmentT(1, 2, 5), 1);
   });
 
-  await t.step("splitSegments uses clip w not model z for the ratio", () => {
+  it("splitSegments uses clip w not model z for the ratio", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const s1 = model.segments[1]; // vertical at xCanvas=200
     // Fake a perspective projection: screen from y=-200..200, unequal clip w
     s1.p1.xCanvas = 200;
@@ -430,12 +429,12 @@ Deno.test("Helper Tests", async (t) => {
     helper.splitSegments();
 
     // r=0.5, w1=1, w2=3 → t=0.25
-    assertEquals(cmds.some((c) => c === "split s1 0.25"), true);
+    assertEquals(cmd.some((c) => c === "split s1 0.25"), true);
   });
 
-  await t.step("splitSegments in 3d ignores a segment occluded behind the dragged face", () => {
+  it("splitSegments in 3d ignores a segment occluded behind the dragged face", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const f0 = model.faces[0];
     const s1 = model.segments[1]; // right edge, xCanvas=200, y from -200..200
     // deno-lint-ignore no-explicit-any
@@ -477,13 +476,13 @@ Deno.test("Helper Tests", async (t) => {
 
     const s1Index = model.segments.indexOf(s1);
     const backIndex = model.segments.indexOf(backSegment);
-    assertEquals(cmds.some((c) => c.startsWith(`split s${s1Index} `)), true);
-    assertEquals(cmds.some((c) => c.startsWith(`split s${backIndex} `)), false);
+    assertEquals(cmd.some((c) => c.startsWith(`split s${s1Index} `)), true);
+    assertEquals(cmd.some((c) => c.startsWith(`split s${backIndex} `)), false);
   });
 
-  await t.step("drag across a segment scores it, no prior selection needed", () => {
+  it("drag across a segment scores it, no prior selection needed", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const f0 = model.faces[0];
 
     helper.down([], [], [f0], -100, 0);
@@ -493,13 +492,13 @@ Deno.test("Helper Tests", async (t) => {
     // nothing") previews as filled, not hollow: it will score, not fold.
     assertEquals(helper.willFold(), false);
     helper.up([], [], []);
-    assertEquals(cmds.some((c) => c.startsWith("split ")), true);
+    assertEquals(cmd.some((c) => c.startsWith("split ")), true);
     assertEquals(f0.select, false);
   });
 
-  await t.step("drag on an unselected face arms it instead of folding (select-first step)", () => {
+  it("drag on an unselected face arms it instead of folding (select-first step)", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const f0 = model.faces[0];
     assertEquals(f0.select, false);
 
@@ -512,12 +511,12 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(helper.willFold(), false);
 
     helper.up([], [], [f0]);
-    assertEquals(cmds.some((c) => c.startsWith("t 1000 r")), false);
+    assertEquals(cmd.some((c) => c.startsWith("t 1000 r")), false);
     assertEquals(f0.select, true);
-    assertEquals(cmds[cmds.length - 1], "// selectFaces f0(0)");
+    assertEquals(cmd[cmd.length - 1], "// selectFaces f0(0)");
   });
 
-  await t.step("with the axis armed, a drag on the face folds it directly (no face pre-select needed)", () => {
+  it("with the axis armed, a drag on the face folds it directly (no face pre-select needed)", () => {
     const { model, command, helper } = setup();
     const s0 = model.segments[0];
     s0.select = true; // armed axis (explicit prior click), borders f0
@@ -530,16 +529,16 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(label !== 0, true);
     assertEquals(helper.willFold(), true);
 
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     helper.up([], [], [f0]);
-    assertEquals(cmds[0].startsWith(`t 1000 r s0 ${label}`), true);
+    assertEquals(cmd[0].startsWith(`t 1000 r s0 ${label}`), true);
     assertEquals(f0.select, false);
     // Axis stays armed: folding the other side along the same crease is a
     // second plain drag, no need to re-click it.
     assertEquals(s0.select, true);
   });
 
-  await t.step("fold-drag move sets the angle label without force-highlighting the axis via hover", () => {
+  it("fold-drag move sets the angle label without force-highlighting the axis via hover", () => {
     const { model, helper } = setup();
     const f0 = model.faces[0];
     const s0 = model.segments[0];
@@ -552,9 +551,9 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(s0.hover, false);
   });
 
-  await t.step("fold F→F: axis stays armed after folding, points and faces clear", () => {
+  it("fold F→F: axis stays armed after folding, points and faces clear", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const f0 = model.faces[0];
     const s0 = model.segments[0];
     s0.select = true;
@@ -567,17 +566,17 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(typeof label, "number");
     assertEquals(label !== 0 && label !== undefined, true);
 
-    cmds.length = 0;
+    cmd.length = 0;
     helper.up([], [], [f0]);
-    assertEquals(cmds.length, 1);
-    assertEquals(cmds[0].startsWith(`t 1000 r s0 ${label}`), true);
-    assertEquals(cmds[0].includes("// f0"), true);
+    assertEquals(cmd.length, 1);
+    assertEquals(cmd[0].startsWith(`t 1000 r s0 ${label}`), true);
+    assertEquals(cmd[0].includes("// f0"), true);
     assertEquals(f0.select, false);
     assertEquals(s0.select, true);
     assertEquals(model.points[2].select, false);
   });
 
-  await t.step("without an armed axis, a face drag never folds — even near a border", () => {
+  it("without an armed axis, a face drag never folds — even near a border", () => {
     const { model, command, helper } = setup();
     const f0 = model.faces[0];
     f0.select = true; // face selection alone is no longer enough
@@ -587,12 +586,12 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(helper.label, undefined);
     assertEquals(helper.willFold(), false);
 
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     helper.up([], [], [f0]);
-    assertEquals(cmds.some((c) => c.startsWith("t 1000 r")), false);
+    assertEquals(cmd.some((c) => c.startsWith("t 1000 r")), false);
   });
 
-  await t.step("with an axis armed, folding takes priority over scoring a crossed crease", () => {
+  it("with an axis armed, folding takes priority over scoring a crossed crease", () => {
     const { model, command, helper } = setup();
     const f0 = model.faces[0];
     const s1 = model.segments[1]; // right edge, borders f0
@@ -604,13 +603,13 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(label !== 0, true);
     assertEquals(helper.willFold(), true);
 
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     helper.up([], [], []);
-    assertEquals(cmds.some((c) => c.startsWith("split ")), false);
-    assertEquals(cmds[0].startsWith(`t 1000 r s1 ${label}`), true);
+    assertEquals(cmd.some((c) => c.startsWith("split ")), false);
+    assertEquals(cmd[0].startsWith(`t 1000 r s1 ${label}`), true);
   });
 
-  await t.step("an armed axis that doesn't border the dragged face doesn't fold it", () => {
+  it("an armed axis that doesn't border the dragged face doesn't fold it", () => {
     const { model, command, helper } = setup();
     const f0 = model.faces[0];
     const stray = new Segment(model.points[0], model.points[2]); // diagonal, not a border edge
@@ -621,12 +620,12 @@ Deno.test("Helper Tests", async (t) => {
     helper.move([], [], [f0], 0, -150);
     assertEquals(helper.willFold(), false);
 
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     helper.up([], [], [f0]);
-    assertEquals(cmds.some((c) => c.startsWith("t 1000 r")), false);
+    assertEquals(cmd.some((c) => c.startsWith("t 1000 r")), false);
   });
 
-  await t.step("fold drag still folds even when the release lands on a point", () => {
+  it("fold drag still folds even when the release lands on a point", () => {
     const { model, command, helper } = setup();
     const f0 = model.faces[0];
     const s0 = model.segments[0];
@@ -638,12 +637,12 @@ Deno.test("Helper Tests", async (t) => {
     helper.currentY = -150; // swung enough around the hinge
     assertEquals(helper.willFold(), true);
 
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     helper.up([p2], [], []); // release happens to land on a point
-    assertEquals(cmds[0].startsWith("t 1000 r s0"), true);
+    assertEquals(cmd[0].startsWith("t 1000 r s0"), true);
   });
 
-  await t.step("segment selected in mark remains when entering fold", () => {
+  it("segment selected in mark remains when entering fold", () => {
     const { model, helper } = setup();
     model.segments[0].select = true;
     helper.down([], [], [model.faces[0]], 0, 0);
@@ -652,7 +651,7 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(model.segments[0].select, true);
   });
 
-  await t.step("clickThreshold is larger for touch", () => {
+  it("clickThreshold is larger for touch", () => {
     const { helper } = setup();
     helper.pointerType = "mouse";
     assertEquals(helper.clickThreshold(), 12);
@@ -660,29 +659,36 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(helper.clickThreshold(), 24);
   });
 
-  await t.step("down2d/down3d record event.pointerType, defaulting to mouse", () => {
+  it("down2d/down3d record event.pointerType, defaulting to mouse", () => {
     const { helper } = setup();
+    // deno-lint-ignore no-explicit-any
     const none = () => ({ points: [], segments: [], faces: [] } as any);
     helper.search2d = none;
     helper.search3d = none;
     // Inject already-resolved coordinates: no real DOM element behind view2d/view3d
+    // deno-lint-ignore no-explicit-any
     helper.event2d = (e: any) => e;
+    // deno-lint-ignore no-explicit-any
     helper.eventCanvas3d = (e: any) => e;
+    // deno-lint-ignore no-explicit-any
     helper.down3d({ pointerType: "touch", xCanvas: 0, yCanvas: 0 } as any);
     assertEquals(helper.pointerType, "touch");
     assertEquals(helper.clickThreshold(), 24);
     // A stylus is as precise as a cursor
+    // deno-lint-ignore no-explicit-any
     helper.down3d({ pointerType: "pen", xCanvas: 0, yCanvas: 0 } as any);
     assertEquals(helper.pointerType, "pen");
     assertEquals(helper.clickThreshold(), 12);
+    // deno-lint-ignore no-explicit-any
     helper.down2d({ pointerType: "touch", xf: 0, yf: 0 } as any);
     assertEquals(helper.pointerType, "touch");
-    // Synthetic events without pointerType stay on the mouse behaviour
+    // Synthetic events without pointerType stay on the mouse behavior
+    // deno-lint-ignore no-explicit-any
     helper.down2d({ xf: 0, yf: 0 } as any);
     assertEquals(helper.pointerType, "mouse");
   });
 
-  await t.step("pick radii are widened for touch", () => {
+  it("pick radii are widened for touch", () => {
     const { helper } = setup();
     helper.pointerType = "mouse";
     assertEquals(helper.pickFactor(), 1);
@@ -690,7 +696,7 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(helper.pickFactor(), 2);
   });
 
-  await t.step("search3d() points, segments, faces near x,y", () => {
+  it("search3d() points, segments, faces near x,y", () => {
     const model = new Model().init(200, 200);
     const command = new Command(model);
     const mockView3d = new MockView3d(model);
@@ -702,7 +708,7 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(result.faces.length, 1);
   });
 
-  await t.step("pickFaces3d(contextFace) narrows to faces adjacent to it, via Model.sharedSegments", () => {
+  it("pickFaces3d(contextFace) narrows to faces adjacent to it, via Model.sharedSegments", () => {
     const model = new Model().init(200, 200);
     const command = new Command(model);
     // deno-lint-ignore no-explicit-any
@@ -741,7 +747,7 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(picked.includes(unrelated), false);
   });
 
-  await t.step("pickFaces3d() breaks an exact depth tie in favor of the already-selected face", () => {
+  it("pickFaces3d() breaks an exact depth tie in favor of the already-selected face", () => {
     const model = new Model().init(200, 200);
     const command = new Command(model);
     // deno-lint-ignore no-explicit-any
@@ -793,7 +799,7 @@ Deno.test("Helper Tests", async (t) => {
     };
   }
 
-  await t.step("draw() uses a green filled arrow when creasing (downPoint)", () => {
+  it("draw() uses a green filled arrow when creasing (downPoint)", () => {
     const { model, command } = setup();
     let strokeStyle = "";
     const overlay = mockOverlayCanvas((ctx) => { strokeStyle = ctx.strokeStyle; });
@@ -808,7 +814,7 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(strokeStyle, "green");
   });
 
-  await t.step("draw() uses an amber hollow arrow when folding (downFace)", () => {
+  it("draw() uses an amber hollow arrow when folding (downFace)", () => {
     const { model, command } = setup();
     let strokeStyle = "";
     let fillStyle = "";
@@ -826,7 +832,7 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(fillStyle, "#fff");
   });
 
-  await t.step("with the axis armed, a drag on a point folds it with a hollow arrow", () => {
+  it("with the axis armed, a drag on a point folds it with a hollow arrow", () => {
     const { model, command } = setup();
     let strokeStyle = "";
     const overlay = mockOverlayCanvas((ctx) => { strokeStyle = ctx.strokeStyle; });
@@ -843,15 +849,15 @@ Deno.test("Helper Tests", async (t) => {
     helper.draw();
     assertEquals(strokeStyle, Helper.FOLD_AMBER);
 
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     helper.up([], [], []);
-    assertEquals(cmds.length, 1);
-    assertEquals(cmds[0].startsWith("t 1000 r s0 "), true);
-    assertEquals(cmds[0].includes(" p2"), true);
+    assertEquals(cmd.length, 1);
+    assertEquals(cmd[0].startsWith("t 1000 r s0 "), true);
+    assertEquals(cmd[0].includes(" p2"), true);
     assertEquals(s0.select, true);
   });
 
-  await t.step("a drag on an end of the armed axis doesn't fold", () => {
+  it("a drag on an end of the armed axis doesn't fold", () => {
     const { model, helper } = setup();
     const s0 = model.segments[0];
     s0.select = true;
@@ -861,7 +867,7 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(helper.willFold(), false);
   });
 
-  await t.step("down on selected point in 3d sets moving; 2d does not", () => {
+  it("down on selected point in 3d sets moving; 2d does not", () => {
     const { model, helper } = setup();
     const p0 = model.points[0];
     helper.currentCanvas = "3d";
@@ -877,9 +883,9 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(helper.moving, false);
   });
 
-  await t.step("moving selected point sends animated m then adjust other selected", () => {
+  it("moving selected point sends animated m then adjust other selected", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const [p0, p1] = model.points;
     p0.select = true;
     p1.select = true;
@@ -893,10 +899,10 @@ Deno.test("Helper Tests", async (t) => {
     helper.currentX = 40;
     helper.currentY = -20;
     helper.fromPoint();
-    assertEquals(cmds[0], "t 1000 m 40 20 0 p0 adjust p1");
+    assertEquals(cmd[0], "t 1000 m 40 20 0 p0 adjust p1");
 
     // Only the hovered point is listed in m; move wins over crease toward another point
-    cmds.length = 0;
+    cmd.length = 0;
     p0.select = true;
     p1.select = true;
     helper.moving = true;
@@ -907,12 +913,12 @@ Deno.test("Helper Tests", async (t) => {
     helper.currentX = 40;
     helper.currentY = 0;
     helper.fromPoint();
-    assertEquals(cmds[0], "t 1000 m 40 0 0 p0 adjust p1");
+    assertEquals(cmd[0], "t 1000 m 40 0 0 p0 adjust p1");
   });
 
-  await t.step("moving with only the hovered point selected has no adjust", () => {
+  it("moving with only the hovered point selected has no adjust", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const p0 = model.points[0];
     p0.select = true;
     helper.moving = true;
@@ -922,12 +928,12 @@ Deno.test("Helper Tests", async (t) => {
     helper.currentX = 40;
     helper.currentY = 0;
     helper.fromPoint();
-    assertEquals(cmds[0], "t 1000 m 40 0 0 p0");
+    assertEquals(cmd[0], "t 1000 m 40 0 0 p0");
   });
 
-  await t.step("moving click without drag falls through to a normal single-click toggle", () => {
+  it("moving click without drag falls through to a normal single-click toggle", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const p0 = model.points[0];
     p0.select = true;
     helper.currentCanvas = "3d";
@@ -936,12 +942,12 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(helper.moving, true);
     helper.up([p0], [], []);
     assertEquals(p0.select, false);
-    assertEquals(cmds.length, 0);
+    assertEquals(cmd.length, 0);
   });
 
-  await t.step("double-click on an already-selected point in 3d sends adjust", () => {
+  it("double-click on an already-selected point in 3d sends adjust", () => {
     const { model, command, helper } = setup();
-    const cmds = captureCmds(command);
+    const cmd = captureCmd(command);
     const p0 = model.points[0];
     helper.currentCanvas = "3d";
 
@@ -954,14 +960,14 @@ Deno.test("Helper Tests", async (t) => {
     // Second click within the double-click window: down() now sets moving
     // true (point already selected), but a plain click must still reach the
     // double-click/adjust logic instead of being swallowed by moveSelectedPoint().
-    cmds.length = 0;
+    cmd.length = 0;
     helper.down([p0], [], [], 0, 0);
     assertEquals(helper.moving, true);
     helper.up([p0], [], []);
-    assertEquals(cmds[0], "adjust p0");
+    assertEquals(cmd[0], "adjust p0");
   });
 
-  await t.step("canvasDragToWorld3d unprojects at constant depth", async () => {
+  it("canvasDragToWorld3d unprojects at constant depth", async () => {
     const { model, command } = setup();
     const mat4 = await import("../js/lib/mat4.js");
     const helper = new Helper(model, command, { canvasView: mat4.create() });
@@ -975,7 +981,7 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(Math.round(delta.dz), 0);
   });
 
-  await t.step("draw() uses orange while moving a selected point", () => {
+  it("draw() uses orange while moving a selected point", () => {
     const { model, command } = setup();
     let strokeStyle = "";
     const overlay = mockOverlayCanvas((ctx) => { strokeStyle = ctx.strokeStyle; });
@@ -992,24 +998,33 @@ Deno.test("Helper Tests", async (t) => {
     assertEquals(strokeStyle, "orange");
   });
 
-  await t.step("orbiting is locked at pointerdown in 3d", () => {
-    const { model, command, helper } = setup();
+  it("orbiting is locked at pointerdown in 3d", () => {
+    const { model, helper } = setup();
     const view3d = new MockView3d(model);
+    // deno-lint-ignore no-explicit-any
     (view3d as any).angleX = 0;
+    // deno-lint-ignore no-explicit-any
     (view3d as any).angleY = 0;
+    // deno-lint-ignore no-explicit-any
     (view3d as any).initModelView = () => {};
+    // deno-lint-ignore no-explicit-any
     (view3d as any).initPerspective = () => {};
+    // deno-lint-ignore no-explicit-any
     helper.view3d = view3d as any;
 
     // Test orbit detection logic in down3d
+    // deno-lint-ignore no-explicit-any
     helper.search3d = () => ({ points: [model.points[0]], segments: [], faces: [] } as any);
     // Inject already-resolved coordinates: no real DOM element behind view3d.overlay
+    // deno-lint-ignore no-explicit-any
     helper.eventCanvas3d = (e: any) => e;
     const shiftEvent = { button: 0, shiftKey: true, xCanvas: 0, yCanvas: 0, target: { height: 600 } };
+    // deno-lint-ignore no-explicit-any
     helper.down3d(shiftEvent as any);
     assertEquals(helper.orbiting, true);
 
     const midClickEvent = { button: 1, shiftKey: false, xCanvas: 0, yCanvas: 0, target: { height: 600 } };
+    // deno-lint-ignore no-explicit-any
     helper.down3d(midClickEvent as any);
     assertEquals(helper.orbiting, true);
 
@@ -1018,9 +1033,12 @@ Deno.test("Helper Tests", async (t) => {
     helper.firstX = helper.currentX = 0;
     helper.firstY = helper.currentY = 0;
     const moveEvent = { buttons: 1, xCanvas: 10, yCanvas: 10, target: { height: 600 } };
+    // deno-lint-ignore no-explicit-any
     helper.move3d(moveEvent as any);
     // dx = 10, dy = 10 -> angles should be > 0
+    // deno-lint-ignore no-explicit-any
     assertEquals((view3d as any).angleX > 0, true);
+    // deno-lint-ignore no-explicit-any
     assertEquals((view3d as any).angleY > 0, true);
   });
 });

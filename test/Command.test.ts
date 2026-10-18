@@ -1,9 +1,8 @@
-// NOSONAR - SonarQube's S2187 test-detection doesn't recognize Deno's Deno.test()/t.step()
-// API as test cases; this file contains 49 t.step() sub-tests (155 assertions) for Command.js.
 import { Model, State } from '../js/Model.js';
 import { Command } from '../js/Command.js';
 import { Point } from '../js/Point.js';
 import { Interpolator } from '../js/Interpolator.js';
+import { describe, it } from "node:test";
 import { assertEquals } from "@std/assert";
 
 function installClock(start = 0) {
@@ -18,11 +17,11 @@ function installClock(start = 0) {
     return clock;
 }
 
-Deno.test('Command', async (t) => {
+describe('Command', () => {
     const model = new Model().init(200, 200);
     const cde = new Command(model);
 
-    await t.step('tokenize', () => {
+    it('tokenize', () => {
         const text = `
     d 200 200
     c P0 P1 c P0 P3 c P0 P2; c P1 P3 // List of commands
@@ -34,7 +33,7 @@ Deno.test('Command', async (t) => {
         assertEquals(tokens.length, 30);
     });
 
-    await t.step('listObjects P', () => {
+    it('listObjects P', () => {
         const tokens = cde.tokenize('P0 p1 pX p2\n');
         const list = cde.listTokens(tokens, 0, 'P');
         assertEquals(list.length, 2);
@@ -43,31 +42,31 @@ Deno.test('Command', async (t) => {
         assertEquals(list[1].y, -200);
         assertEquals(list[1].z, 0);
     });
-    await t.step('listObjects P99', () => {
+    it('listObjects P99', () => {
         const tokens = cde.tokenize('P0 P1 P99'); // P99 is not a point
         const list = cde.listTokens(tokens, 0, 'P')
         assertEquals(list.length, 2);
     });
-    await t.step('listObjects S', () => {
+    it('listObjects S', () => {
         const tokens = cde.tokenize('S0 S1 ');
         const list = cde.listTokens(tokens, 0, 'S');
         assertEquals(list.length, 2);
     });
-    await t.step('listObjects F', () => {
+    it('listObjects F', () => {
         const tokens = cde.tokenize('F0 F1');
         const list = cde.listTokens(tokens, 0, 'F');
         assertEquals(list.length, 1);
     });
 
     // Define command
-    await t.step('command d define', () => {
+    it('command d define', () => {
         cde.command('d 200 200').anim();
         assertEquals(cde.iToken, 3);
         assertEquals(model.points.length, 4);
     });
 
     // Creases
-    await t.step('command by : by3d by2d', () => {
+    it('command by : by3d by2d', () => {
         cde.command('by3d P0 P2').anim();
         assertEquals(model.points.length, 4);
         assertEquals(model.segments.length, 5);
@@ -80,7 +79,7 @@ Deno.test('Command', async (t) => {
         assertEquals(model.segments.length, 8);
     });
 
-    await t.step('command across3d or c3d', () => {
+    it('command across3d or c3d', () => {
         // Cross between 0 and 2 should produce a new segment 1 3
         cde.command('d 200 200').anim();
         cde.command('c3d P0 P2').anim();
@@ -93,7 +92,7 @@ Deno.test('Command', async (t) => {
         assertEquals(model.segments.length, 8);
     });
 
-    await t.step('command across2d or c2d', () => {
+    it('command across2d or c2d', () => {
         cde.command('d 200 200').anim();
         cde.command('c2d P0 P3').anim();
         cde.tokenTodo = cde.tokenize('c2d P0 P3');
@@ -104,7 +103,7 @@ Deno.test('Command', async (t) => {
         assertEquals(model.segments.length, 7);
     });
 
-    await t.step('command cross c2d', () => {
+    it('command cross c2d', () => {
         cde.command('d 200 200').anim();
         cde.command('c2d P0 P2').anim();
         assertEquals(model.faces.length, 2);
@@ -116,7 +115,7 @@ Deno.test('Command', async (t) => {
         assertEquals(model.segments.length, 8);
     });
 
-    await t.step('command perpendicular 3d', () => {
+    it('command perpendicular 3d', () => {
         cde.command('d 200 200').anim();
         cde.command('p3d S0 P1').anim();
         assertEquals(model.segments.length, 4);
@@ -124,7 +123,7 @@ Deno.test('Command', async (t) => {
         cde.command('p3d S0 P4').anim();
         assertEquals(model.segments.length, 7);
     });
-    await t.step('command perpendicular 2d', () => {
+    it('command perpendicular 2d', () => {
         cde.command('d 200 200').anim();
         cde.command('p2d S0 P1').anim();
         assertEquals(model.segments.length, 4);
@@ -132,45 +131,45 @@ Deno.test('Command', async (t) => {
         cde.command('p2d S0 P4').anim();
         assertEquals(model.segments.length, 5);
     });
-    await t.step('command parallel 3d', () => {
+    it('command parallel 3d', () => {
         cde.command('d 200 200').anim();
         model.points.push(new Point(0, 0, 0, 0, 0));
         cde.command('parallel3d S0 P4').anim();
         assertEquals(model.faces.length, 2);
         assertEquals(model.segments.length, 7);
     });
-    await t.step('command parallel 2d', () => {
+    it('command parallel 2d', () => {
         cde.command('d 200 200').anim();
         model.points.push(new Point(200, 0, 200, 0, 0));
         cde.command('parallel2d S0 P4').anim();
         assertEquals(model.faces.length, 2);
         assertEquals(model.segments.length, 7);
     });
-    await t.step('command bisector2d', () => {
+    it('command bisector2d', () => {
         cde.command('d 200 200').anim();
         cde.command('bisector2d S0 S1').anim();
         assertEquals(model.segments.length, 5);
     });
 
-    await t.step('command bisector3d', () => {
+    it('command bisector3d', () => {
         cde.command('d 200 200').anim();
         cde.command('bisector3d S0 S1').anim();
         assertEquals(model.segments.length, 5);
     });
 
-    await t.step('command bisector2dPoints', () => {
+    it('command bisector2dPoints', () => {
         cde.command('d 200 200').anim();
         cde.command('bisector2dPoints P0 P1 P2').anim();
         assertEquals(model.segments.length, 5);
     });
 
-    await t.step('command bisector3dPoints', () => {
+    it('command bisector3dPoints', () => {
         cde.command('d 200 200').anim();
         cde.command('bisector3dPoints P0 P1 P2').anim();
         assertEquals(model.segments.length, 5);
     });
 
-    await t.step('command splitSegment2d', () => {
+    it('command splitSegment2d', () => {
         // Split by ratio n / d
         cde.command('d 200 200').anim();
         cde.command('splitSegment2d S0 0.5').anim();
@@ -179,7 +178,7 @@ Deno.test('Command', async (t) => {
         assertEquals(model.points.length, 5);
     });
 
-    await t.step('command r rotate', () => {
+    it('command r rotate', () => {
         cde.command('d 200 200').anim();
         let pt = model.points[2];
         // Rotate with axe bottom edge [0,1] by 90 points 0,2
@@ -193,7 +192,7 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(pt.z), 0);
     });
 
-    await t.step('command r rotate: axis stays fixed even when one of its endpoints is itself rotated by another simultaneous rotation on the same line', () => {
+    it('command r rotate: axis stays fixed even when one of its endpoints is itself rotated by another simultaneous rotation on the same line', () => {
         const m = new Model().init(200, 200);
         const cmd = new Command(m);
         cmd.command('d 200 200').anim();
@@ -221,7 +220,7 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(p3.z), Math.round(p3Copy.z));
     });
 
-    await t.step('command r rotate: every axis of an animated line is frozen before the first rotation runs', () => {
+    it('command r rotate: every axis of an animated line is frozen before the first rotation runs', () => {
         const m = new Model().init(200, 200);
         const cmd = new Command(m);
         cmd.command('d 200 200 by2d p0 p2 by2d p1 p3 c2d p0 p1 c2d p1 p2').anim();
@@ -238,7 +237,7 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(p7.y), Math.round(p6.y));
     });
 
-    await t.step('a line queued while another is animating runs as its own line, like in a script', () => {
+    it('a line queued while another is animating runs as its own line, like in a script', () => {
         const clock = installClock();
         const lines = ['d 200 200', 'by2d p0 p2 by2d p1 p3', 'c2d p0 p1 c2d p1 p2', 't 1000 r s5 -180 p8 r s6 180 p7 a p2 p3 p5', 't 1000 r s11 90 p2 r s11 -90 p3 a p5'];
         const run = (queueLastDuringAnimation: boolean) => {
@@ -262,7 +261,7 @@ Deno.test('Command', async (t) => {
         }
     });
 
-    await t.step("command a adjust: points stacked flat snap exactly onto the point they fold onto (template 'test')", () => {
+    it("command a adjust: points stacked flat snap exactly onto the point they fold onto (template 'test')", () => {
         const m = new Model().init(200, 200);
         const cmd = new Command(m);
         cmd.command(`d 200 200
@@ -278,7 +277,7 @@ Deno.test('Command', async (t) => {
         }
     });
 
-    await t.step('command move', () => {
+    it('command move', () => {
         cde.command('d 200 200').anim();
         const pt = model.points[2];
         assertEquals(Math.round(pt.x), 200);
@@ -288,7 +287,7 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(pt.z), 30);
     });
 
-    await t.step('command move adjust check as sent by Helper', () => {
+    it('command move adjust check as sent by Helper', () => {
         cde.command('d 200 200').anim();
         const pt = model.points[2];
         cde.command('move 10 0 0 p2 adjust p2 check');
@@ -296,7 +295,7 @@ Deno.test('Command', async (t) => {
         assertEquals(pt.select, false);
     });
 
-    await t.step('command adjust', () => {
+    it('command adjust', () => {
         cde.command('d 200 200').anim();
         const pt = model.points[2];
         assertEquals(Math.round(pt.x), 200);
@@ -308,7 +307,7 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(pt.z), 0);
     });
 
-    await t.step('multiline command', () => {
+    it('multiline command', () => {
         cde.command('d 200 200').anim();
         cde.command(`
         by2d P0 P2
@@ -320,7 +319,7 @@ Deno.test('Command', async (t) => {
     });
 
     // Undo
-    await t.step('undo', () => {
+    it('undo', () => {
         cde.command('d 200 200').anim();
         cde.command('d 200 200').anim();
         assertEquals(Math.round(model.points[2].y), 200);
@@ -334,7 +333,7 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(model.points[2].y), 200);
     });
 
-    await t.step('undo', () => {
+    it('undo', () => {
         cde.command('d 200 200').anim();
         assertEquals(Math.round(model.points[2].y), 200);
         cde.command('time 10 rotate S0 90 P2 P3');
@@ -345,7 +344,7 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(model.points[2].y), 200);
     });
 
-    await t.step('undo then new commands still run', () => {
+    it('undo then new commands still run', () => {
         // Mouse-like: only `t … r …`, no prior execute() snapshot with state=run
         const m = new Model().init(200, 200);
         const cmd = new Command(m);
@@ -364,7 +363,7 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(m.points[2].y), 210, 'command after undo must execute');
     });
 
-    await t.step('undo with empty stack returns to run', () => {
+    it('undo with empty stack returns to run', () => {
         const m = new Model().init(200, 200);
         const cmd = new Command(m);
         cmd.command('undo').anim();
@@ -373,7 +372,7 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(m.points[2].y), 210);
     });
 
-    await t.step('undo drops last diagonal from recorded instructions', () => {
+    it('undo drops last diagonal from recorded instructions', () => {
         const m = new Model().init(200, 200);
         const cmd = new Command(m);
         cmd.command('d 200 200').anim();
@@ -388,7 +387,7 @@ Deno.test('Command', async (t) => {
     });
 
     // Animation commands
-    await t.step('one snapshot per instruction, and a path of positions per animated instruction', () => {
+    it('one snapshot per instruction, and a path of positions per animated instruction', () => {
         const clock = installClock(0);
         try {
             const m = new Model().init(200, 200);
@@ -415,7 +414,7 @@ Deno.test('Command', async (t) => {
         }
     });
 
-    await t.step('undo interpolates back along the recorded path, redo forward', () => {
+    it('undo interpolates back along the recorded path, redo forward', () => {
         const clock = installClock(0);
         try {
             const m = new Model().init(200, 200);
@@ -451,7 +450,7 @@ Deno.test('Command', async (t) => {
         }
     });
 
-    await t.step('undo keeps the undone steps for redo until a new instruction replaces them', () => {
+    it('undo keeps the undone steps for redo until a new instruction replaces them', () => {
         const m = new Model().init(200, 200);
         const cmd = new Command(m);
         cmd.command('d 200 200').anim();
@@ -470,7 +469,7 @@ Deno.test('Command', async (t) => {
         assertEquals(cmd.cursor, 3);
     });
 
-    await t.step('run plays the undone steps as animated redo, until a pause instruction', () => {
+    it('run plays the undone steps as animated redo, until a pause instruction', () => {
         const clock = installClock(0);
         try {
             const m = new Model().init(200, 200);
@@ -501,7 +500,7 @@ Deno.test('Command', async (t) => {
         }
     });
 
-    await t.step('pause stops a running script at the end of the current line, run resumes it', () => {
+    it('pause stops a running script at the end of the current line, run resumes it', () => {
         const clock = installClock(0);
         try {
             const m = new Model().init(200, 200);
@@ -527,7 +526,7 @@ Deno.test('Command', async (t) => {
         }
     });
 
-    await t.step('command t 10 rotate S0 90 P2 P3', () => {
+    it('command t 10 rotate S0 90 P2 P3', () => {
         cde.command('t 10 rotate S0 90 P2 P3');
         while(cde.anim()) {/* wait for animation to finish */}
         const pt = model.points[2];
@@ -537,7 +536,7 @@ Deno.test('Command', async (t) => {
     });
 
     // Presentation commands
-    await t.step('command tx ty tz', () => {
+    it('command tx ty tz', () => {
         cde.command('d 200 200');
         cde.command('c3d P0 P1 c3d P0 P3 c3d P0 P2 c3d P1 P3');
         cde.command('c3d P0 P8 c3d P8 P3 c3d P0 P4 c3d P4 P1');
@@ -549,7 +548,7 @@ Deno.test('Command', async (t) => {
         assertEquals(model.points.length, 25);
     });
 
-    await t.step('command turn 180', () => {
+    it('command turn 180', () => {
         const cdeReset = new Command(model);
         cdeReset.command('d 200 200').anim();
         cdeReset.command('tx 180').anim();
@@ -561,13 +560,13 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(model.points[0].x), 200);
     });
 
-    await t.step('end', () => {
+    it('end', () => {
         cde.command('d 200 200 end c P0 2P c P1 P3').anim();
         assertEquals(model.segments.length, 4);
         assertEquals(model.points.length, 4);
     });
     // Interpolator
-    await t.step('Interpolator', () => {
+    it('Interpolator', () => {
         cde.command('d 200 200').anim();
         cde.command('il').anim();
         assertEquals(cde.interpolator, Interpolator.LinearInterpolator);
@@ -589,10 +588,10 @@ Deno.test('Command', async (t) => {
         assertEquals(cde.interpolator, Interpolator.AnticipateOvershootInterpolator);
     });
     // Offset
-    await t.step('command offset', () => {
+    it('command offset', () => {
         cde.command('d 200 200').anim();
         cde.command('c3d P0 P2').anim();
-        // cde.command('o 42  F1').anim();
+        // cde.command('o 42 F1').anim();
         cde.tokenTodo = cde.tokenize('o 42  F1');
         cde.iToken = 0;
         cde.execute(cde.iToken);
@@ -601,7 +600,7 @@ Deno.test('Command', async (t) => {
     });
 
     // Order
-    await t.step('command order', () => {
+    it('command order', () => {
         cde.tokenTodo = cde.tokenize('order F1 F0');
         cde.iToken = 0;
         cde.execute(cde.iToken);
@@ -610,7 +609,7 @@ Deno.test('Command', async (t) => {
         assertEquals(model.faces[0].offset, 0);
     });
 
-    await t.step('toggles labels lines snap textures', () => {
+    it('toggles labels lines snap textures', () => {
         cde.command('d 200 200').anim();
         const before = {
             labels: model.labels,
@@ -626,7 +625,7 @@ Deno.test('Command', async (t) => {
         assertEquals(model.textures, !before.textures);
     });
 
-    await t.step('selectPoints selectSegments selectFaces', () => {
+    it('selectPoints selectSegments selectFaces', () => {
         cde.command('d 200 200').anim();
         cde.command('c3d P0 P2').anim();
         cde.command('sp p0 p2').anim();
@@ -639,7 +638,7 @@ Deno.test('Command', async (t) => {
         assertEquals(model.faces[0].select, true);
     });
 
-    await t.step('moveOnPoint mop and moveOnSegment mos', () => {
+    it('moveOnPoint mop and moveOnSegment mos', () => {
         cde.command('d 200 200').anim();
         cde.command('mop p0 p2').anim();
         assertEquals(model.points[2].x, model.points[0].x);
@@ -650,7 +649,7 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(model.points[2].y), Math.round(model.points[0].y));
     });
 
-    await t.step('animated zoom and fit', () => {
+    it('animated zoom and fit', () => {
         const cdeZoom = new Command(model);
         cdeZoom.command('d 200 200').anim();
         cdeZoom.command('z 2 0 0').anim();
@@ -659,7 +658,7 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(model.points[1].x), 200);
     });
 
-    await t.step('animated turn around Y: ty angle', () => {
+    it('animated turn around Y: ty angle', () => {
         const m = new Model().init(200, 200);
         const cmd = new Command(m);
         const clock = installClock(1000);
@@ -683,7 +682,7 @@ Deno.test('Command', async (t) => {
         }
     });
 
-    await t.step('animated tx tz', () => {
+    it('animated tx tz', () => {
         for (const cde of ['tx 90', 'tz -45']) {
             const instant = new Model().init(200, 200);
             new Command(instant).command(cde).anim();
@@ -708,7 +707,7 @@ Deno.test('Command', async (t) => {
         }
     });
 
-    await t.step('animated fit', () => {
+    it('animated fit', () => {
         const m = new Model().init(200, 200);
         const cmd = new Command(m);
         cmd.command('z 2 0 0').anim();
@@ -731,7 +730,7 @@ Deno.test('Command', async (t) => {
         }
     });
 
-    await t.step('animated fit recenters a translated model', () => {
+    it('animated fit recenters a translated model', () => {
         const m = new Model().init(200, 200);
         const cmd = new Command(m);
         cmd.command('move 100 0 0').anim();
@@ -749,7 +748,7 @@ Deno.test('Command', async (t) => {
         assertEquals(Math.round(b.xMax - b.xMin), 400);
     });
 
-    await t.step('pause and run', () => {
+    it('pause and run', () => {
         cde.command('d 200 200').anim();
         cde.command('pause').anim();
         assertEquals(cde.anim(), false);
@@ -757,7 +756,7 @@ Deno.test('Command', async (t) => {
         assertEquals(model.state, State.run);
     });
 
-    await t.step('stop discards the not-yet-executed tail of the queue', () => {
+    it('stop discards the not-yet-executed tail of the queue', () => {
         cde.command('d 200 200').anim();
         // Queue three instructions but only let the first one run.
         cde.command('by2d p0 p2\nby2d p1 p3\nc2d p0 p1');
@@ -778,8 +777,8 @@ Deno.test('Command', async (t) => {
         assertEquals(model.faces.length > facesBefore, true);
     });
 
-    await t.step('stop as a token embedded in a loaded script halts it there', () => {
-        // Simulates a whole template loaded in one command() call (e.g. from index.html)
+    it('stop as a token embedded in a loaded script halts it there', () => {
+        // Simulates a whole template loaded in one command() call (e.g., from index.html)
         // with a 'stop' line inserted partway through, as a breakpoint.
         cde.command('d 200 200\nstop\nby2d p0 p2\nby2d p1 p3\nc2d p0 p1');
         let guard = 0;
@@ -794,7 +793,7 @@ Deno.test('Command', async (t) => {
     });
 
     // execute one instruction directly from tokenTodo
-    await t.step('execute', () => {
+    it('execute', () => {
         cde.command('d 200 200').anim();
         assertEquals(model.points.length, 4);
         assertEquals(model.faces.length, 1);
@@ -811,7 +810,7 @@ Deno.test('Command', async (t) => {
         assertEquals(cde.iToken > 0, true);
     });
 
-    await t.step('steps() returns one Model snapshot per instruction', () => {
+    it('steps() returns one Model snapshot per instruction', () => {
         const cmd = new Command(new Model());
         cmd.command('d 200 200').anim();
         cmd.command('by3d P0 P2').anim();
@@ -824,7 +823,7 @@ Deno.test('Command', async (t) => {
         assertEquals(steps[1].points[0].x !== 999, true);
     });
 
-    await t.step('steps() holds the settled result of an animated (t ...) instruction', () => {
+    it('steps() holds the settled result of an animated (t ...) instruction', () => {
         const cmd = new Command(new Model());
         cmd.command('d 200 200').anim();
         cmd.command('t 500 tz 90');

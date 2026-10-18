@@ -1,6 +1,5 @@
-// NOSONAR - SonarQube's S2187 test-detection doesn't recognize Deno's Deno.test()/t.step()
-// API as test cases; this file contains 8 t.step() sub-tests (19 assertions) for CommandArea.js.
 import { CommandArea } from "../js/CommandArea.js";
+import { describe, it } from "node:test";
 import { assertEquals } from "@std/assert";
 
 // Minimal textarea stand-in: only the members CommandArea actually touches.
@@ -34,8 +33,8 @@ function createMockCommand() {
   };
 }
 
-Deno.test("CommandArea", async (t) => {
-  await t.step("constructor wires command.commandArea and listens for keydown", () => {
+describe("CommandArea", () => {
+  it("constructor wires command.commandArea and listens for keydown", () => {
     const textarea = createMockTextarea();
     const command = createMockCommand();
 
@@ -45,7 +44,7 @@ Deno.test("CommandArea", async (t) => {
     assertEquals(typeof textarea.listeners["keydown"], "function");
   });
 
-  await t.step("addLine appends the line when it differs from the last one", () => {
+  it("addLine appends the line when it differs from the last one", () => {
     const textarea = createMockTextarea();
     const command = createMockCommand();
     const commandArea = new CommandArea(command, textarea);
@@ -59,7 +58,7 @@ Deno.test("CommandArea", async (t) => {
     assertEquals(textarea.focused, true);
   });
 
-  await t.step("addLine only appends a newline when the last line already matches (echo)", () => {
+  it("addLine only appends a newline when the last line already matches (echo)", () => {
     const textarea = createMockTextarea();
     const command = createMockCommand();
     const commandArea = new CommandArea(command, textarea);
@@ -71,7 +70,7 @@ Deno.test("CommandArea", async (t) => {
     assertEquals(textarea.value, "d 200 200\nsp p0\n");
   });
 
-  await t.step("keydown Enter runs the current line and moves the caret to the end", () => {
+  it("keydown Enter runs the current line and moves the caret to the end", () => {
     const textarea = createMockTextarea();
     const command = createMockCommand();
     const commandArea = new CommandArea(command, textarea);
@@ -91,7 +90,7 @@ Deno.test("CommandArea", async (t) => {
     assertEquals(textarea.scrollTop, textarea.scrollHeight);
   });
 
-  await t.step("keydown Enter is ignored while an animation is running", () => {
+  it("keydown Enter is ignored while an animation is running", () => {
     const textarea = createMockTextarea();
     const command = Object.assign(createMockCommand(), { animating: true });
     const commandArea = new CommandArea(command, textarea);
@@ -108,7 +107,7 @@ Deno.test("CommandArea", async (t) => {
     assertEquals(textarea.value, "t 500 tz 45");
   });
 
-  await t.step("keydown Enter on a middle line only runs that line", () => {
+  it("keydown Enter on a middle line only runs that line", () => {
     const textarea = createMockTextarea();
     const command = createMockCommand();
     const commandArea = new CommandArea(command, textarea);
@@ -125,7 +124,7 @@ Deno.test("CommandArea", async (t) => {
     assertEquals(command.calls, ["sp p0"]);
   });
 
-  await t.step("keydown Ctrl/Cmd+Z sends undo", () => {
+  it("keydown Ctrl/Cmd+Z sends undo", () => {
     const textarea = createMockTextarea();
     const command = createMockCommand();
     const commandArea = new CommandArea(command, textarea);
@@ -145,7 +144,7 @@ Deno.test("CommandArea", async (t) => {
     assertEquals(command.calls, ["undo"]);
   });
 
-  await t.step("keydown ignores other keys", () => {
+  it("keydown ignores other keys", () => {
     const textarea = createMockTextarea();
     const command = createMockCommand();
     const commandArea = new CommandArea(command, textarea);
@@ -159,7 +158,7 @@ Deno.test("CommandArea", async (t) => {
     assertEquals(command.calls, []);
   });
 
-  await t.step("the listener registered on the textarea is correctly bound to the instance", () => {
+  it("the listener registered on the textarea is correctly bound to the instance", () => {
     const textarea = createMockTextarea();
     const command = createMockCommand();
     const commandArea = new CommandArea(command, textarea);

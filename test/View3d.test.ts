@@ -1,8 +1,7 @@
-// NOSONAR - SonarQube's S2187 test-detection doesn't recognize Deno's Deno.test()/t.step()
-// API as test cases; this file contains 12 t.step() sub-tests (33 assertions) for View3d.js.
 import { View3d } from "../js/View3d.js";
 import { Model } from "../js/Model.js";
 import * as mat4 from "../js/lib/mat4.js";
+import { describe, it } from "node:test";
 import { assertEquals } from "@std/assert";
 
 // Deno has no DOM: View3d reaches into globalThis.document (for #front/#back
@@ -55,7 +54,6 @@ function createMockGL() {
     getProgramInfoLog: () => "",
     getProgramParameter: () => true,
     useProgram: () => {},
-    getError: () => 0,
 
     createTexture: () => ({}),
     bindTexture: () => {},
@@ -90,7 +88,8 @@ function createMockGL() {
   return { gl, calls };
 }
 
-function createMockCanvas3d(gl: unknown, width = 200, height = 100) {
+// deno-lint-ignore no-explicit-any
+function createMockCanvas3d(gl: unknown, width = 200, height = 100): any {
   return {
     clientWidth: width,
     clientHeight: height,
@@ -125,7 +124,8 @@ function createMockContext2d() {
   return { ctx, calls };
 }
 
-function createMockOverlay(ctx: unknown, width = 200, height = 100) {
+// deno-lint-ignore no-explicit-any
+function createMockOverlay(ctx: unknown, width = 200, height = 100): any {
   return {
     id: "",
     clientWidth: width,
@@ -136,8 +136,8 @@ function createMockOverlay(ctx: unknown, width = 200, height = 100) {
   };
 }
 
-Deno.test("View3d", async (t) => {
-  await t.step("constructs, compiles shaders, and builds buffers from the model", () => {
+describe("View3d", () => {
+  it("constructs, compiles shaders, and builds buffers from the model", () => {
     const { ctx } = createMockContext2d();
     const overlay = createMockOverlay(ctx);
     withStubbedDom(() => {
@@ -158,7 +158,7 @@ Deno.test("View3d", async (t) => {
     }, overlay);
   });
 
-  await t.step("normal() returns the unit normal of a planar face", () => {
+  it("normal() returns the unit normal of a planar face", () => {
     const view3d = Object.create(View3d.prototype);
     const pts = [
       { x: 0, y: 0, z: 0 },
@@ -168,7 +168,7 @@ Deno.test("View3d", async (t) => {
     assertEquals(view3d.normal(pts), [0, 0, 1]);
   });
 
-  await t.step("normal() falls back to [0,0,1] for degenerate (coincident) points", () => {
+  it("normal() falls back to [0,0,1] for degenerate (coincident) points", () => {
     const view3d = Object.create(View3d.prototype);
     const pts = [
       { x: 5, y: 5, z: 5 },
@@ -178,13 +178,13 @@ Deno.test("View3d", async (t) => {
     assertEquals(view3d.normal(pts), [0, 0, 1]);
   });
 
-  await t.step("faceDepth() averages eye-space z, falling back to z when zEye is unset", () => {
+  it("faceDepth() averages eye-space z, falling back to z when zEye is unset", () => {
     const view3d = Object.create(View3d.prototype);
     const face = { points: [{ z: 1 }, { zEye: 5, z: 99 }, { z: 3 }] };
     assertEquals(view3d.faceDepth(face), 3);
   });
 
-  await t.step("syncCanvasSize() sets identical buffer sizes on canvas3d and overlay", () => {
+  it("syncCanvasSize() sets identical buffer sizes on canvas3d and overlay", () => {
     const { ctx } = createMockContext2d();
     const overlay = createMockOverlay(ctx, 200, 100);
     withStubbedDom(() => {
@@ -201,7 +201,7 @@ Deno.test("View3d", async (t) => {
     }, overlay);
   });
 
-  await t.step("updateCanvasCoords() projects a world-origin point to the overlay center under identity view", () => {
+  it("updateCanvasCoords() projects a world-origin point to the overlay center under identity view", () => {
     const { ctx } = createMockContext2d();
     const overlay = createMockOverlay(ctx, 200, 100);
     withStubbedDom(() => {
@@ -224,7 +224,7 @@ Deno.test("View3d", async (t) => {
     }, overlay);
   });
 
-  await t.step("render() draws the model on gl and mirrors overlay state on the 2d context", () => {
+  it("render() draws the model on gl and mirrors overlay state on the 2d context", () => {
     const { ctx, calls: ctxCalls } = createMockContext2d();
     const overlay = createMockOverlay(ctx);
     withStubbedDom(() => {
@@ -246,7 +246,7 @@ Deno.test("View3d", async (t) => {
     }, overlay);
   });
 
-  await t.step("drawPoints() colors a selected point red and a hovered point blue", () => {
+  it("drawPoints() colors a selected point red and a hovered point blue", () => {
     const { ctx, calls } = createMockContext2d();
     const overlay = createMockOverlay(ctx);
     withStubbedDom(() => {
@@ -268,7 +268,7 @@ Deno.test("View3d", async (t) => {
     }, overlay);
   });
 
-  await t.step("drawSegments() draws red axis for the first selected segment", () => {
+  it("drawSegments() draws red axis for the first selected segment", () => {
     const { ctx, calls } = createMockContext2d();
     const overlay = createMockOverlay(ctx);
     withStubbedDom(() => {
@@ -288,7 +288,7 @@ Deno.test("View3d", async (t) => {
     }, overlay);
   });
 
-  await t.step("drawSegments() in fold mode draws axis and hover candidate, both as axis style", () => {
+  it("drawSegments() in fold mode draws axis and hover candidate, both as axis style", () => {
     const { ctx, calls } = createMockContext2d();
     const overlay = createMockOverlay(ctx);
     withStubbedDom(() => {
@@ -310,7 +310,7 @@ Deno.test("View3d", async (t) => {
     }, overlay);
   });
 
-  await t.step("drawSegments() treats a hovered (mid-drag) face like a selected one for the axis candidate", () => {
+  it("drawSegments() treats a hovered (mid-drag) face like a selected one for the axis candidate", () => {
     const { ctx, calls } = createMockContext2d();
     const overlay = createMockOverlay(ctx);
     withStubbedDom(() => {
@@ -333,7 +333,7 @@ Deno.test("View3d", async (t) => {
     }, overlay);
   });
 
-  await t.step("drawFaces() skips faces that are neither selected nor hovered", () => {
+  it("drawFaces() skips faces that are neither selected nor hovered", () => {
     const { ctx, calls } = createMockContext2d();
     const overlay = createMockOverlay(ctx);
     withStubbedDom(() => {
@@ -357,7 +357,7 @@ Deno.test("View3d", async (t) => {
     }, overlay);
   });
 
-  await t.step("drawLabels() writes one label per visible point and skips hidden ones", () => {
+  it("drawLabels() writes one label per visible point and skips hidden ones", () => {
     const { ctx, calls } = createMockContext2d();
     const overlay = createMockOverlay(ctx);
     withStubbedDom(() => {

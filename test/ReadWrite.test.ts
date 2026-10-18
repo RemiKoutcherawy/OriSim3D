@@ -1,20 +1,19 @@
-// NOSONAR - SonarQube's S2187 test-detection doesn't recognize Deno's Deno.test()/t.step()
-// API as test cases; this file contains 17 t.step() sub-tests (71 assertions) for ReadWrite.js.
 import {ReadWrite} from "../js/ReadWrite.js";
 import {Model} from "../js/Model.js";
 import {Point} from "../js/Point.js";
 import {Segment} from "../js/Segment.js";
 import {Face} from "../js/Face.js";
 import {Command} from "../js/Command.js";
-import {assertEquals} from "@std/assert";
+import { describe, it } from "node:test";
+import { assertEquals } from "@std/assert";
 
-Deno.test("ReadWrite", async (t) => {
+describe("ReadWrite", () => {
 
-    await t.step('readFileAsText', async () => {
+    it('readFileAsText', async () => {
         const text = await ReadWrite.readFileAsText('models/box.fold');
         if (text) assertEquals((text as string).length, 4322, "writeFold should be tested");
     });
-    await t.step('writeFold', async () => {
+    it('writeFold', async () => {
         const model = new Model().init(200, 200);
         const filename = 'test/test.fold';
         const json = await ReadWrite.writeFold(model, filename);
@@ -22,12 +21,12 @@ Deno.test("ReadWrite", async (t) => {
         await Deno.remove(filename);
     });
 
-    await t.step('consistency toJSONFold / jsonFoldToModel', () => {
+    it('consistency toJSONFold / jsonFoldToModel', () => {
         const model = new Model();
         model.init(200, 200);
         const originalPoints = [...model.points];
         const json = ReadWrite.toJSONFold(model);
-        // Model must not be mutated by toJSONFold
+        // ToJSONFold must not mutate model
         assertEquals(model.points.length, 4, "Model points count unchanged");
         assertEquals(model.points[0], originalPoints[0], "Point instances unchanged");
 
@@ -42,7 +41,7 @@ Deno.test("ReadWrite", async (t) => {
         assertEquals(model2.points[0] instanceof Point, true, "jsonFoldToModel should keep Point instances");
     });
 
-    await t.step('loadText script fold and empty', () => {
+    it('loadText script fold and empty', () => {
         const model = new Model().init(200, 200);
         model.labels = false;
         const command = new Command(model);
@@ -67,7 +66,7 @@ Deno.test("ReadWrite", async (t) => {
         assertEquals(command.model.points.length, 4);
     });
 
-    await t.step('loadText updates addLine commandArea without a textarea', () => {
+    it('loadText updates addLine commandArea without a textarea', () => {
         const model = new Model().init(200, 200);
         const command = new Command(model);
         const lines: string[] = [];
@@ -87,13 +86,17 @@ Deno.test("ReadWrite", async (t) => {
         assertEquals(lines, [], 'FOLD load clears the log');
     });
 
-    await t.step('writeSVG exports 3D view from xCanvas/yCanvas', async () => {
+    function setupModelWithCanvasCoords(): Model {
         const model = new Model().init(200, 200);
-        // Simulated 3D projection (as View3d.updateCanvasCoords would set)
         model.points[0].xCanvas = 10; model.points[0].yCanvas = 20;
         model.points[1].xCanvas = 110; model.points[1].yCanvas = 20;
         model.points[2].xCanvas = 110; model.points[2].yCanvas = 120;
         model.points[3].xCanvas = 10; model.points[3].yCanvas = 120;
+        return model;
+    }
+
+    it('writeSVG exports 3D view from xCanvas/yCanvas', async () => {
+        const model = setupModelWithCanvasCoords();
         const filename = 'test/test.svg';
         const svg = await ReadWrite.writeSVG(model, filename);
         assertEquals(svg.includes('<svg'), true);
@@ -106,7 +109,7 @@ Deno.test("ReadWrite", async (t) => {
         await Deno.remove(filename);
     });
 
-    await t.step('writeSVG colors faces by front/back (model-space normal)', async () => {
+    it('writeSVG colors faces by front/back (model-space normal)', async () => {
         const model = new Model().init(200, 200);
         for (const p of model.points) {
             p.xCanvas = p.xf + 100;
@@ -128,7 +131,7 @@ Deno.test("ReadWrite", async (t) => {
         await Deno.remove('test/test-faces.svg');
     });
 
-    await t.step('svgFaceDepth accounts for the face offset (order/offset commands)', () => {
+    it('svgFaceDepth accounts for the face offset (order/offset commands)', () => {
         const model = new Model().init(200, 200);
         const face = model.faces[0];
         const flatDepth = ReadWrite.svgFaceDepth(face);
@@ -137,19 +140,15 @@ Deno.test("ReadWrite", async (t) => {
         assertEquals(offsetDepth !== flatDepth, true, 'offset shifts the depth used for sorting');
     });
 
-    await t.step('buildSVG throws without projected canvas coordinates', () => {
+    it('buildSVG throws without projected canvas coordinates', () => {
         const model = new Model().init(200, 200);
         let threw = false;
         try { ReadWrite.buildSVG(model); } catch { threw = true; }
         assertEquals(threw, true);
     });
 
-    await t.step('buildSVG content matches writeSVG output', async () => {
-        const model = new Model().init(200, 200);
-        model.points[0].xCanvas = 10; model.points[0].yCanvas = 20;
-        model.points[1].xCanvas = 110; model.points[1].yCanvas = 20;
-        model.points[2].xCanvas = 110; model.points[2].yCanvas = 120;
-        model.points[3].xCanvas = 10; model.points[3].yCanvas = 120;
+    it('buildSVG content matches writeSVG output', async () => {
+        const model = setupModelWithCanvasCoords();
         const {width, height, content} = ReadWrite.buildSVG(model);
         assertEquals(Math.round(width), 120, '100 span + 2*10 pad');
         assertEquals(Math.round(height), 120);
@@ -161,7 +160,7 @@ Deno.test("ReadWrite", async (t) => {
         await Deno.remove(filename);
     });
 
-    await t.step('projectOrtho projects the folded 3D x,y (not the flat crease pattern)', () => {
+    it('projectOrtho projects the folded 3D x,y (not the flat crease pattern)', () => {
         const model = new Model().init(200, 200);
         model.points[0].x = 999;
         model.points[0].y = 888;
@@ -170,7 +169,7 @@ Deno.test("ReadWrite", async (t) => {
         assertEquals(model.points[0].yCanvas, -888, 'y flipped for SVG (y grows down)');
     });
 
-    await t.step('diagramsToSVG renders the folded 3D view per step, not the crease pattern', () => {
+    it('diagramsToSVG renders the folded 3D view per step, not the crease pattern', () => {
         const m = new Model().init(200, 200);
         const cmd = new Command(m);
         cmd.command('d 200 200').anim();
@@ -187,7 +186,7 @@ Deno.test("ReadWrite", async (t) => {
         assertEquals(svg.includes('hsl('), false, 'does not fall back to the arbitrary rainbow HSL colors');
     });
 
-    await t.step('writeDiagrams writes the instruction sheet to disk', async () => {
+    it('writeDiagrams writes the instruction sheet to disk', async () => {
         const steps = [new Model().init(200, 200), new Model().init(150, 150)];
         const filename = 'test/test-diagrams.svg';
         const svg = await ReadWrite.writeDiagrams(steps, filename);
@@ -196,7 +195,7 @@ Deno.test("ReadWrite", async (t) => {
         await Deno.remove(filename);
     });
 
-    await t.step('jsonFoldToModel preserves 3D z', () => {
+    it('jsonFoldToModel preserves 3D z', () => {
         const fold = {
             file_spec: 1.1,
             frame_attributes: ['3D'],
@@ -210,7 +209,7 @@ Deno.test("ReadWrite", async (t) => {
         assertEquals(zs.some((z) => z !== 0), true, '3D fold should keep non-zero z');
     });
 
-    await t.step('jsonFoldToModel reads a flat-foldable crease pattern with M/V/B assignment', () => {
+    it('jsonFoldToModel reads a flat-foldable crease pattern with M/V/B assignment', () => {
         // Single interior vertex, 4 creases, alternating mountain/valley (Kawasaki-valid)
         const fold = {
             file_spec: 1.1,
@@ -231,7 +230,7 @@ Deno.test("ReadWrite", async (t) => {
         assertEquals(model.points.every((p) => p.z === 0), true, 'crease pattern loads flat');
     });
 
-    await t.step('jsonFoldToModel defaults missing or invalid assignment to U', () => {
+    it('jsonFoldToModel defaults missing or invalid assignment to U', () => {
         const fold = {
             vertices_coords: [[0, 0], [1, 0], [1, 1]],
             edges_vertices: [[0, 1], [1, 2], [2, 0]],
@@ -244,7 +243,7 @@ Deno.test("ReadWrite", async (t) => {
         assertEquals(model.segments[2].assignment, 'U', 'missing assignment falls back to U');
     });
 
-    await t.step('toJSONFold round-trips a folded (non-flat) model without flattening it', () => {
+    it('toJSONFold round-trips a folded (non-flat) model without flattening it', () => {
         const model = new Model().init(200, 200);
         // Simulate a fold: lift one point off the z=0 plane
         model.points[0].z = 50;
@@ -257,7 +256,7 @@ Deno.test("ReadWrite", async (t) => {
         assertEquals(reloaded.points.some((p) => p.z !== 0), true, 'folded model stays 3D after a round-trip');
     });
 
-    await t.step('toJSONFold infers Mountain/Valley from geometry when a crease has no explicit assignment', () => {
+    it('toJSONFold infers Mountain/Valley from geometry when a crease has no explicit assignment', () => {
         // Flat square face1: a,b,c,d in the z=0 plane (CCW from +z)
         const a = new Point(0, 0, 0, 0, 0);
         const b = new Point(1, 0, 1, 0, 0);
@@ -283,7 +282,7 @@ Deno.test("ReadWrite", async (t) => {
         assertEquals(fold.edges_assignment[0], 'B', 'single-face edges stay boundary');
     });
 
-    await t.step('toJSONFold keeps a flat model as 2D (no frame_attributes, xf/yf pairs)', () => {
+    it('toJSONFold keeps a flat model as 2D (no frame_attributes, xf/yf pairs)', () => {
         const model = new Model().init(200, 200);
         const json = ReadWrite.toJSONFold(model);
         const parsedFold = JSON.parse(json);
@@ -291,7 +290,7 @@ Deno.test("ReadWrite", async (t) => {
         assertEquals(parsedFold.vertices_coords[0].length, 2, 'flat model still writes xf,yf pairs');
     });
 
-    await t.step('jsonFoldToModel reads real M/V/B assignment from models/box.fold', async () => {
+    it('jsonFoldToModel reads real M/V/B assignment from models/box.fold', async () => {
         const text = await ReadWrite.readFileAsText('models/box.fold');
         const model = ReadWrite.jsonFoldToModel(text as string);
         const counts: Record<string, number> = {M: 0, V: 0, B: 0, U: 0, F: 0};

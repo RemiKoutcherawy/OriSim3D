@@ -1,9 +1,8 @@
-// NOSONAR - SonarQube's S2187 test-detection doesn't recognize Deno's Deno.test()
-// API as test cases; this file contains 4 Deno.test cases (18 assertions) for Point.js.
 import { Point } from "../js/Point.js";
+import { it } from "node:test";
 import { assertEquals } from "@std/assert";
 
-Deno.test("Point.align2dFrom3d", () => {
+it("Point.align2dFrom3d", () => {
     const p0 = new Point(-100, -100, -100, -100, 0);
     const p1 = new Point(100, -100, 100, -100, 0);
     // p is the middle of the segment a b, with wrong x, y
@@ -18,7 +17,7 @@ Deno.test("Point.align2dFrom3d", () => {
     assertEquals(p.yf, -100, "x should be -100");
 });
 
-Deno.test("align3dFrom2d", () => {
+it("align3dFrom2d", () => {
     const p0 = new Point(-100, -100, -100, -100, 0);
     const p1 = new Point(100, -100, 100, -100, 0);
     // p is on segment p0 p1, with wrong x, y, z
@@ -35,14 +34,14 @@ Deno.test("align3dFrom2d", () => {
     assertEquals(p.z, 0, "z should be 0");
 });
 
-Deno.test("distance2d", () => {
+it("distance2d", () => {
     const a = new Point(0, 0, 0, 0, 100);
     const b = new Point(30, 40, 0, 0, 100);
     const d = Point.distance2d(a, b);
     assertEquals(d, 50, "distance should be 50");
 });
 
-Deno.test("Point.normalize", () => {
+it("Point.normalize", () => {
   const norm = Point.normalize({ xf: 3, yf: 4 });
   assertEquals(norm.xf, 0.6);
   assertEquals(norm.yf, 0.8);

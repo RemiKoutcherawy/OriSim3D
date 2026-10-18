@@ -1,20 +1,19 @@
-// NOSONAR - SonarQube's S2187 test-detection doesn't recognize Deno's Deno.test()/t.step()
-// API as test cases; this file contains 59 t.step() sub-tests (240 assertions) for Model.js.
 import {Model} from '../js/Model.js';
 import {Plane} from '../js/Plane.js';
 import {Point} from '../js/Point.js';
 import {Segment} from '../js/Segment.js';
 import {Face} from '../js/Face.js';
-import {assertEquals} from "@std/assert";
+import { describe, it } from "node:test";
+import { assertEquals } from "@std/assert";
 
-Deno.test("Model", async (t) => {
-    await t.step("init", () => {
+describe("Model", () => {
+    it("init", () => {
         const model = new Model().init(200, 200);
         assertEquals(model.points.length, 4, '4 points');
         assertEquals(model.segments.length, 4, '4 segments');
         assertEquals(model.faces.length, 1, '1 face');
     });
-    await t.step("serialize / deserialize", () => {
+    it("serialize / deserialize", () => {
         const model = new Model().init(200, 200);
         model.points[0].hover = true;
         model.points[0].select = true;
@@ -55,7 +54,7 @@ Deno.test("Model", async (t) => {
         assertEquals(deserializedReordered.segments[0].p1 instanceof Point, true);
         assertEquals(deserializedReordered.faces[0].points[0] instanceof Point, true);
     });
-    await t.step("serialize / deserialize round-trips segment crease assignment", () => {
+    it("serialize / deserialize round-trips segment crease assignment", () => {
         const model = new Model().init(200, 200);
         assertEquals(model.segments[0].assignment, 'U', 'default assignment is U');
         model.segments[0].assignment = 'M';
@@ -67,7 +66,7 @@ Deno.test("Model", async (t) => {
         assertEquals(restored.segments[1].assignment, 'V');
         assertEquals(restored.segments[2].assignment, 'U');
     });
-    await t.step("snapshotPositions / restorePositions", () => {
+    it("snapshotPositions / restorePositions", () => {
         const model = new Model().init(200, 200);
         const snapshot = model.snapshotPositions();
         assertEquals(snapshot instanceof Float64Array, true);
@@ -84,8 +83,8 @@ Deno.test("Model", async (t) => {
         assertEquals(model.points[0].y, -200);
         assertEquals(model.points[0].z, 0);
     });
-    await t.step("Model hover", async (t) => {
-        await t.step("hover2d3d", () => {
+    describe("Model hover", () => {
+        it("hover2d3d", () => {
             const model = new Model().init(200, 200);
             // Hover on point, segment and face
             model.hover2d3d([model.points[0]], [], []);
@@ -101,7 +100,7 @@ Deno.test("Model", async (t) => {
             assertEquals(model.segments.some(s => s.hover !== false), false, 'No segment hovered');
             assertEquals(model.faces[0].hover, true, 'First face hovered');
         });
-        await t.step("click2d3d", () => {
+        it("click2d3d", () => {
             const model = new Model().init(200, 200);
             // Click on point, segment and face
             model.click2d3d([model.points[0]], [], []);
@@ -118,13 +117,13 @@ Deno.test("Model", async (t) => {
             assertEquals(model.faces[0].select, false, 'First face deselected');
         });
     });
-    await t.step("indexOf", () => {
+    it("indexOf", () => {
         const model = new Model().init(200, 200);
         assertEquals(model.indexOf(model.points[0]), 0, 'First point');
         assertEquals(model.indexOf(model.segments[0]), 0, 'First segment');
         assertEquals(model.indexOf(model.faces[0]), 0, 'First face');
     });
-    await t.step("addPoint", () => {
+    it("addPoint", () => {
         const model = new Model().init(200, 200);
         const p = model.points[0];
         // Should not create a new point but return an existing point.
@@ -136,7 +135,7 @@ Deno.test("Model", async (t) => {
         assertEquals(model.points.length, 5, 'Model should have 5 points');
         assertEquals(model.points[4], p2, 'Model should have the new point');
     });
-    await t.step("addSegment", () => {
+    it("addSegment", () => {
         const model = new Model().init(200, 200);
         const s0 = model.segments[0];
         // Should not create a new segment but return an existing segment.
@@ -148,7 +147,7 @@ Deno.test("Model", async (t) => {
         assertEquals(model.segments.length, 5, 'Model should have 5 segments');
         assertEquals(model.segments[4], s, 'Model should have the new segment');
     });
-    await t.step("addFace", () => {
+    it("addFace", () => {
         const model = new Model().init(200, 200);
         const f0 = model.faces[0];
         // Should not create a new face but return an existing face.
@@ -163,7 +162,7 @@ Deno.test("Model", async (t) => {
         assertEquals(model.faces.length, 2, 'Model should have 2 faces');
         assertEquals(model.segments.length, 5, 'Model should have 5 segments');
     });
-    await t.step("searchSegment3d", () => {
+    it("searchSegment3d", () => {
         const model = new Model().init(200, 200);
         const s0 = model.segments[0];
         // Should find the first segment.
@@ -176,14 +175,14 @@ Deno.test("Model", async (t) => {
         segment = model.getSegment(model.points[0], model.points[2]);
         assertEquals(segment, undefined, 'Model should not have segment 0 2');
     });
-    await t.step("searchFacesWithAB", () => {
+    it("searchFacesWithAB", () => {
         const model = new Model().init(200, 200);
         // Should find first face.
         const faces = model.searchFacesWithAB(model.points[1], model.points[0]);
         assertEquals(faces.length, 1, 'Model first face should be found');
         assertEquals(faces[0], model.faces[0], 'Model first face should be found');
     });
-    await t.step("sharedSegments", () => {
+    it("sharedSegments", () => {
         const model = new Model().init(200, 200);
         model.splitBy2d(model.points[0], model.points[2]);
         const [f0, f1] = model.faces;
@@ -201,8 +200,8 @@ Deno.test("Model", async (t) => {
         model.faces.push(unrelated);
         assertEquals(model.sharedSegments(f0, unrelated).length, 0);
     });
-    await t.step("split", async (t) => {
-        await t.step("splitFaceByPlane3d", () => {
+    describe("split", () => {
+        it("splitFaceByPlane3d", () => {
             const model = new Model().init(200, 200);
             let plane = Plane.by(model.points[1], model.points[3]);
             model.splitAllFacesByPlane3d(plane);
@@ -217,14 +216,14 @@ Deno.test("Model", async (t) => {
             model.splitAllFacesByPlane3d(plane);
             assertEquals(model.faces.length, 4, 'model should have 4 faces');
         });
-        await t.step("splitFaceByPlane3d vertical face", () => {
+        it("splitFaceByPlane3d vertical face", () => {
             const model = new Model().init(200, 200);
             // Fold the top edge 90° around the bottom segment → vertical rectangle
             model.rotate(model.segments[0], 90, [model.points[2], model.points[3]]);
             model.splitAllFacesByPlane3d(Plane.across(model.points[0], model.points[1]));
             assertEquals(model.faces.length, 2, 'Vertical face should still split');
         });
-        await t.step("splitFaceByPlane3d on side", () => {
+        it("splitFaceByPlane3d on side", () => {
             const model = new Model().init(200, 200);
             // Plane by [0] [1] bottom segment
             const plane = Plane.by(model.points[0], model.points[1]);
@@ -232,40 +231,36 @@ Deno.test("Model", async (t) => {
             model.splitFaceByPlane3d(face, plane);
             assertEquals(model.faces.length, 1, 'Split on side should not add any face');
         });
-        await t.step("splitFaceByPlane3d on diagonal", () => {
+        function assertDiagonalSplit(model: Model) {
+            assertEquals(model.faces.length, 2, 'Model should have 2 faces');
+            assertEquals(model.points.length, 4, 'Model should have 4 points');
+            assertEquals(model.segments.length, 5, 'Model should have 5 segments');
+            assertEquals(model.faces[0].points.length, 3, 'Face 0 should have 3 points');
+            assertEquals(model.faces[1].points.length, 3, 'Face 1 should have 3 points');
+        }
+
+        it("splitFaceByPlane3d on diagonal", () => {
             const model = new Model().init(200, 200);
             // Plane by [0] [2] split on diagonal
             const plane = Plane.by(model.points[0], model.points[2]);
             const face = model.faces[0];
             model.splitFaceByPlane3d(face, plane);
-            assertEquals(model.faces.length, 2, 'Model should have 2 faces');
-            assertEquals(model.points.length, 4, 'Model should have 4 points');
-            assertEquals(model.segments.length, 5, 'Model should have 5 segments');
-            assertEquals(model.faces[0].points.length, 3, 'Face 0 should have 3 points');
-            assertEquals(model.faces[1].points.length, 3, 'Face 1 should have 3 points');
+            assertDiagonalSplit(model);
         });
-        await t.step("splitFaceByPlane3d diagonal on triangle", () => {
+        it("splitFaceByPlane3d diagonal on triangle", () => {
             const model = new Model().init(200, 200);
             // Plane across [0] [2] split diagonal on triangle
             const plane = Plane.across(model.points[0], model.points[2]);
             const face = model.faces[0];
             model.splitFaceByPlane3d(face, plane);
-            assertEquals(model.faces.length, 2, 'Model should have 2 faces');
-            assertEquals(model.points.length, 4, 'Model should have 4 points');
-            assertEquals(model.segments.length, 5, 'Model should have 5 segments');
-            assertEquals(model.faces[0].points.length, 3, 'Face 0 should have 3 points');
-            assertEquals(model.faces[1].points.length, 3, 'Face 1 should have 3 points');
+            assertDiagonalSplit(model);
         });
-        await t.step("splitAllFacesByPlane3d two diagonals", () => {
+        it("splitAllFacesByPlane3d two diagonals", () => {
             const model = new Model().init(200, 200);
             // Diagonal Split 0,2
             let plane = Plane.by(model.points[0], model.points[2]);
             model.splitAllFacesByPlane3d(plane);
-            assertEquals(model.faces.length, 2, 'Model should have 2 faces');
-            assertEquals(model.points.length, 4, 'Model should have 4 points');
-            assertEquals(model.segments.length, 5, 'Model should have 5 segments');
-            assertEquals(model.faces[0].points.length, 3, 'Face 0 should have 3 points');
-            assertEquals(model.faces[1].points.length, 3, 'Face 1 should have 3 points');
+            assertDiagonalSplit(model);
             // Diagonal Split 1,3
             plane = Plane.by(model.points[1], model.points[3]);
             model.splitAllFacesByPlane3d(plane);
@@ -273,7 +268,7 @@ Deno.test("Model", async (t) => {
             assertEquals(model.points.length, 5, 'Model should have 5 points');
             assertEquals(model.segments.length, 8, 'Model should have 8 segments');
         });
-        await t.step("splitAllFacesByPlane two other diagonals", () => {
+        it("splitAllFacesByPlane two other diagonals", () => {
             const model = new Model().init(200, 200);
             // Diagonal Split 3,1
             let plane = Plane.by(model.points[3], model.points[1]);
@@ -285,7 +280,7 @@ Deno.test("Model", async (t) => {
             assertEquals(model.points.length, 5, 'Model should have 5 points');
             assertEquals(model.segments.length, 8, 'Model should have 8 segments');
         });
-        await t.step("splitCross3d", () => {
+        it("splitCross3d", () => {
             const model = new Model().init(200, 200);
             // Plane crossing X=0 => 2 faces, and 2 intersections
             model.splitCross3d(model.points[0], model.points[1]);
@@ -298,7 +293,7 @@ Deno.test("Model", async (t) => {
             assertEquals(model.points.length, 9, 'Model should have 9 points');
             assertEquals(model.segments.length, 12, 'Model should have 12 segments');
         });
-        await t.step("splitCross3d on diagonal", () => {
+        it("splitCross3d on diagonal", () => {
             const model = new Model().init(200, 200);
             // Plane on YZ crossing X=0 => 2 faces, plus 2 intersections
             model.splitCross3d(model.points[0], model.points[1]);
@@ -310,31 +305,30 @@ Deno.test("Model", async (t) => {
             assertEquals(model.points.length, 14, 'Model should have 14 points');
             assertEquals(model.segments.length, 25, 'Model should have 25 segments');
         });
-        await t.step("splitCross2d", () => {
+        it("splitCross2d", () => {
             const model = new Model().init(200, 200);
+            function assertSplitCrossState() {
+                assertEquals(model.faces.length, 2, 'Model should have 2 faces');
+                assertEquals(model.points.length, 6, 'Model should have 6 points');
+                assertEquals(model.segments.length, 7, 'Model should have 7 segments');
+                assertEquals(model.points[4].y, -200, 'Point 4 should be at y=-200');
+                assertEquals(model.points[5].y, 200, 'Point 4 should be at y=200');
+            }
             // Plane on YZ crossing X=0 => 2 faces, plus 2 intersections
             // d -200 -200 200 -200 200 200 -200 200; c2d 0 1;
             model.splitCross2d(model.points[0], model.points[1]);
-            assertEquals(model.faces.length, 2, 'Model should have 2 faces');
-            assertEquals(model.points.length, 6, 'Model should have 6 points');
-            assertEquals(model.segments.length, 7, 'Model should have 7 segments');
-            assertEquals(model.points[4].y, -200, 'Point 4 should be at y=-200');
-            assertEquals(model.points[5].y, 200, 'Point 4 should be at y=200');
+            assertSplitCrossState();
 
             // The same should not modify anything
             model.splitCross2d(model.points[0], model.points[1]);
-            assertEquals(model.faces.length, 2, 'Model should have 2 faces');
-            assertEquals(model.points.length, 6, 'Model should have 6 points');
-            assertEquals(model.segments.length, 7, 'Model should have 7 segments');
-            assertEquals(model.points[4].y, -200, 'Point 4 should be at y=-200');
-            assertEquals(model.points[5].y, 200, 'Point 4 should be at y=200');
+            assertSplitCrossState();
 
             model.splitCross2d(model.points[0], model.points[3]);
             model.splitCross2d(model.points[0], model.points[2]);
             model.splitCross2d(model.points[1], model.points[3]);
             assertEquals(model.faces.length, 8, 'Model should have 8 faces');
         });
-        await t.step("splitBy3d", () => {
+        it("splitBy3d", () => {
             const model = new Model().init(200, 200);
             // On edge
             model.splitBy3d(model.points[0], model.points[1]);
@@ -349,7 +343,7 @@ Deno.test("Model", async (t) => {
             assertEquals(model.faces.length, 4, 'Model should have 4 faces');
             assertEquals(model.points.length, 5, 'Model should have 5 points');
         });
-        await t.step("splitBy2d", () => {
+        it("splitBy2d", () => {
             const model = new Model().init(200, 200);
             // On edge by_2d 0 1 by_2d 0 2 by_2d 1 3
             model.splitBy2d(model.points[1], model.points[2]);
@@ -367,7 +361,7 @@ Deno.test("Model", async (t) => {
             assertEquals(model.faces.length, 4, 'Model should have 4 faces');
             assertEquals(model.points.length, 5, 'Model should have 5 points');
         });
-        await t.step("splitBy2d", () => {
+        it("splitBy2d", () => {
             const model = new Model().init(200, 200);
             model.splitBy2d(model.points[1], model.points[2]);
             assertEquals(model.faces.length, 1, 'Model should have 1 faces');
@@ -379,7 +373,7 @@ Deno.test("Model", async (t) => {
             assertEquals(model.faces.length, 1, 'Model should have 1 faces');
             assertEquals(model.points.length, 4, 'Model should have 4 points');
         });
-        await t.step("splitPerpendicular2d", () => {
+        it("splitPerpendicular2d", () => {
             const model = new Model().init(200, 200);
             // On edge
             model.splitPerpendicular2d(model.segments[0], model.points[2]);
@@ -396,7 +390,7 @@ Deno.test("Model", async (t) => {
             // model.splitPerpendicular2d(model.segments[0], outside);
             // assertEquals(model.faces.length >= 2, true);
         });
-        await t.step("splitPerpendicular3d", () => {
+        it("splitPerpendicular3d", () => {
             const model = new Model().init(200, 200);
             // On edge
             model.splitPerpendicular3d(model.segments[0], model.points[2]);
@@ -409,7 +403,7 @@ Deno.test("Model", async (t) => {
             assertEquals(model.faces.length, 2, 'Model should have 2 faces');
             assertEquals(model.points.length, 7, 'Model should have 7 points');
         });
-        await t.step("splitParallel2d", () => {
+        it("splitParallel2d", () => {
             const model = new Model().init(200, 200);
             // Point on right edge mid; crease halfway to bottom edge s0 → yf = -100
             const p = model.addPoint(200, 0, 200, 0, 0);
@@ -423,7 +417,7 @@ Deno.test("Model", async (t) => {
                 'crease at yf=-100 (between point and segment)',
             );
         });
-        await t.step("splitParallel3d", () => {
+        it("splitParallel3d", () => {
             const model = new Model().init(200, 200);
             // Center to bottom edge: crease halfway at y = -100
             const p = model.addPoint(0, 0, 0, 0, 0);
@@ -433,7 +427,7 @@ Deno.test("Model", async (t) => {
             const onCrease = model.points.filter((q) => Math.abs(q.y + 100) < 1e-6);
             assertEquals(onCrease.length >= 2, true, 'crease plane y=-100');
         });
-        await t.step("splitParallel2d no-op when point is on the line", () => {
+        it("splitParallel2d no-op when point is on the line", () => {
             const model = new Model().init(200, 200);
             const before = model.faces.length;
             // p0 is an endpoint of s0
@@ -441,8 +435,8 @@ Deno.test("Model", async (t) => {
             assertEquals(model.faces.length, before);
         });
     });
-    await t.step("bisector", async (t) => {
-        await t.step("bisector2d", () => {
+    describe("bisector", () => {
+        it("bisector2d", () => {
             const model = new Model().init(200, 200);
             model.bisector2d(model.segments[0], model.segments[1]);
             assertEquals(model.faces.length, 2, 'Model should have 2 faces');
@@ -451,19 +445,19 @@ Deno.test("Model", async (t) => {
             assertEquals(model.faces.length, 4, 'Model should have 4 faces');
             assertEquals(model.points.length, 7, 'Model should have 7 points');
         });
-        await t.step("bisector3dPoints", () => {
+        it("bisector3dPoints", () => {
             const model = new Model().init(200, 200);
             model.bisector3dPoints(model.points[0], model.points[1], model.points[2]);
             assertEquals(model.faces.length, 2, 'Model should have 2 faces');
             assertEquals(model.points.length, 4, 'Model should have 4 points');
         });
-        await t.step("bisector2dPoints", () => {
+        it("bisector2dPoints", () => {
             const model = new Model().init(200, 200);
             model.bisector2dPoints(model.points[0], model.points[1], model.points[2]);
             assertEquals(model.faces.length, 2, 'Model should have 2 faces');
             assertEquals(model.points.length, 4, 'Model should have 4 points');
         });
-        await t.step("bisector3dPoints", () => {
+        it("bisector3dPoints", () => {
             const model = new Model().init(200, 200);
             // From bottom to right (crossing lines) gives 2 triangles
             model.bisector3d(model.points[0], model.points[1], model.points[1], model.points[2]);
@@ -481,7 +475,7 @@ Deno.test("Model", async (t) => {
             assertEquals(model.points.length, 7, 'Model should have 7 points');
         });
     });
-    await t.step("rotate", () => {
+    it("rotate", () => {
         const model = new Model().init(200, 200);
         // Rotate around diagonal [1][3], by 90°, point [2]
         let pt = model.points[2];
@@ -497,7 +491,7 @@ Deno.test("Model", async (t) => {
         assertEquals(Math.round(pt.y), -200, 'Got:' + pt.y);
         assertEquals(Math.round(pt.z), 0, 'Got:' + pt.z);
     });
-    await t.step("turn", () => {
+    it("turn", () => {
         const model = new Model().init(200, 200);
         const p = model.points[0];
         assertEquals(p.x, -200, 'Got' + p.x);
@@ -518,7 +512,7 @@ Deno.test("Model", async (t) => {
         assertEquals(Math.round(p.x), -200, 'Got' + p.x);
         assertEquals(Math.round(p.y), -200, 'Got' + p.y);
     });
-    await t.step("adjust", () => {
+    it("adjust", () => {
         const model = new Model().init(200, 200);
         const p = model.points[0];
         p.x = -100; // arbitrary move
@@ -532,7 +526,7 @@ Deno.test("Model", async (t) => {
         assertEquals(Math.round(p.x), -200, 'Got:' + p.x);
         assertEquals(max < 0.01, true, 'Got:' + max);
     });
-    await t.step("adjustList", () => {
+    it("adjustList", () => {
         const model = new Model().init(200, 200);
         const p0 = model.points[0];
         const p1 = model.points[1];
@@ -542,7 +536,7 @@ Deno.test("Model", async (t) => {
         assertEquals(Math.round(p0.x), -200, 'Expect -200 Got' + p0.x);
         assertEquals(max < 0.01, true, 'Expect max < 0.01 Got' + max);
     });
-    await t.step("move", () => {
+    it("move", () => {
         const model = new Model().init(200, 200);
         const p0 = model.points[0];
         const p1 = model.points[1];
@@ -555,7 +549,7 @@ Deno.test("Model", async (t) => {
         assertEquals(Math.round(p0.y), -196, 'Got:' + p0.y);
         assertEquals(Math.round(p0.z), 6, 'Got:' + p0.z);
     });
-    await t.step("moveOnPoint", () => {
+    it("moveOnPoint", () => {
         const model = new Model().init(200, 200);
         const p0 = model.points[0];
         const p1 = model.points[1];
@@ -564,7 +558,7 @@ Deno.test("Model", async (t) => {
         assertEquals(p1.y, -200, 'p.y should be -200');
         assertEquals(p1.z, 0, 'p.z should be 0');
     });
-    await t.step("moveOnSegment", () => {
+    it("moveOnSegment", () => {
         const model = new Model().init(200, 200);
         const p0 = model.points[0];
         const p1 = model.points[1];
@@ -582,8 +576,8 @@ Deno.test("Model", async (t) => {
         const d2d = Math.hypot(p3.xf-p0.xf, p3.yf-p0.yf);
         assertEquals(d3d, d2d, 'Distances should be equal');
     });
-    await t.step("split Segment", async (t) => {
-        await t.step("splitSegmentOnPoint2d", () => {
+    describe("split Segment", () => {
+        it("splitSegmentOnPoint2d", () => {
             const model = new Model().init(200, 200);
             const s = model.segments[0];
             const a = s.p1, b = s.p2;
@@ -601,7 +595,7 @@ Deno.test("Model", async (t) => {
             assertEquals((prev === a && next === b) || (prev === b && next === a), true,
                 'New point should sit between the split edge vertices');
         });
-        await t.step("splitSegmentByRatio2d", () => {
+        it("splitSegmentByRatio2d", () => {
             const model = new Model().init(200, 200);
             const s = model.segments[0];
             const k = 1.0 / 2.0;
@@ -612,28 +606,7 @@ Deno.test("Model", async (t) => {
             assertEquals(model.faces[0].points.length, 5, 'Face should include the split vertex');
         });
     });
-    await t.step('Turn', () => {
-        const model = new Model().init(200, 200);
-        const p = model.points[0];
-        assertEquals(p.x, -200, 'Got' + p.x);
-        assertEquals(p.y, -200, 'Got' + p.y);
-
-        let axis = new Segment(new Point(0, 0), new Point(0, 0, 1, 0, 0));
-        model.turn(axis, 180);
-        assertEquals(p.x, -200, 'Got' + p.x);
-        assertEquals(Math.round(p.y), 200, 'Got' + p.y);
-
-        axis = new Segment(new Point(0, 0), new Point(0, 0, 0, 1, 0));
-        model.turn(axis, 180);
-        assertEquals(Math.round(p.x), 200, 'Got ' + p.x);
-        assertEquals(Math.round(p.y), 200, 'Got ' + p.y);
-
-        axis = new Segment(new Point(0, 0), new Point(0, 0, 0, 0, 1));
-        model.turn(axis, 180);
-        assertEquals(Math.round(p.x), -200, 'Got' + p.x);
-        assertEquals(Math.round(p.y), -200, 'Got' + p.y);
-    });
-    await t.step('Offset', () => {
+    it('Offset', () => {
         const model = new Model().init(200, 200);
         model.splitCross3d(model.points[0], model.points[2]);
         model.offset(42, [model.faces[0]]);
@@ -642,23 +615,17 @@ Deno.test("Model", async (t) => {
         model.offset(42, []);
         assertEquals(model.faces[0].offset, 0, 'Got:' + model.faces[0].offset);
     });
-    await t.step('get2DBounds', () => {
+    it('get2DBounds', () => {
         const model = new Model().init(200, 200);
         const bounds = model.get2DBounds();
-        assertEquals(bounds.xMin, -200, 'Got:' + bounds.xMin);
-        assertEquals(bounds.xMax, 200, 'Got:' + bounds.xMax);
-        assertEquals(bounds.yMin, -200, 'Got:' + bounds.yMin);
-        assertEquals(bounds.yMax, 200, 'Got:' + bounds.yMax);
+        assertEquals(bounds, { xMin: -200, xMax: 200, yMin: -200, yMax: 200 });
     });
-    await t.step('get3DBounds', () => {
+    it('get3DBounds', () => {
         const model = new Model().init(200, 200);
         const bounds = model.get3DBounds();
-        assertEquals(bounds.xMin, -200, 'Got:' + bounds.xMin);
-        assertEquals(bounds.xMax, 200, 'Got:' + bounds.xMax);
-        assertEquals(bounds.yMin, -200, 'Got:' + bounds.yMin);
-        assertEquals(bounds.yMax, 200, 'Got:' + bounds.yMax);
+        assertEquals(bounds, { xMin: -200, xMax: 200, yMin: -200, yMax: 200 });
     });
-    await t.step('scaleModel', () => {
+    it('scaleModel', () => {
         const model = new Model().init(200, 200);
         const p0 = model.points[0];
         model.scaleModel(4);
@@ -666,7 +633,7 @@ Deno.test("Model", async (t) => {
         assertEquals(p0.y, -800, 'Got:' + p0.y);
         assertEquals(p0.z, 0, 'Got:' + p0.z);
     });
-    await t.step('Rotate', () => {
+    it('Rotate', () => {
         const model = new Model().init(200, 200);
         model.splitBy3d(model.points[3], model.points[1]);
         model.rotate(model.segments[4], -180, [model.points[2]]);
@@ -674,25 +641,21 @@ Deno.test("Model", async (t) => {
         assertEquals(model.segments.length, 8, 'Got:' + model.segments.length);
         assertEquals(model.faces[0].points.length, 3, 'Got:' + model.faces[0].points.length);
     });
-    await t.step('Model.normal', async (t) => {
-        const p0 = new Point(-100, -100, -100, -100, 0);
-        const p1 = new Point(100, -100, 100, -100, 0);
-        const p2 = new Point(100, 100, 100, 100, 0);
-        const p3 = new Point(-100, 100, -100, 100, 0);
-        const face = new Face([p0, p1, p2, p3]);
+    describe('Model.normal', () => {
+        const face = new Model().init(100, 100).faces[0];
 
-        await t.step("should compute positive normal for CCW xy face", () => {
+        it("should compute positive normal for CCW xy face", () => {
             const norm = Model.normal(face);
             assertEquals(norm, [0, 0, 1]);
         });
 
-        await t.step("should compute negative normal for flipped face", () => {
-            const flippedFace = new Face([p3, p2, p1, p0]);
+        it("should compute negative normal for flipped face", () => {
+            const flippedFace = new Face([...face.points].reverse());
             const norm = Model.normal(flippedFace);
             assertEquals(norm, [0, 0, -1]);
         });
     });
-    await t.step('Model.dihedralAngle', () => {
+    it('Model.dihedralAngle', () => {
         const p1 = new Point(0, 0, 0, 0, 0);
         const p2 = new Point(10, 0, 10, 0, 0);
         const p3 = new Point(10, 10, 10, 10, 0);
@@ -716,7 +679,7 @@ Deno.test("Model", async (t) => {
         const f4 = new Face([p4, p3, p2, p1]);
         assertEquals(Model.dihedralAngle(f1, f4), 180);
     });
-    await t.step('Model.signedDihedralAngle', () => {
+    it('Model.signedDihedralAngle', () => {
         // Flat square face1: a,b,c,d in the z=0 plane (CCW from +z)
         const a = new Point(0, 0, 0, 0, 0);
         const b = new Point(1, 0, 1, 0, 0);
@@ -742,7 +705,7 @@ Deno.test("Model", async (t) => {
         const flatFace = new Face([b, bFlat, cFlat, c]);
         assertEquals(Model.signedDihedralAngle(face1, flatFace, b, c), 0);
     });
-    await t.step('Model.incidentFaces', () => {
+    it('Model.incidentFaces', () => {
         const p1 = new Point(0, 0, 0, 0, 0);
         const p2 = new Point(10, 0, 10, 0, 0);
         const p3 = new Point(10, 10, 10, 10, 0);

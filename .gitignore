@@ -14,8 +14,8 @@ Cargo.lock
 *.pdb
 
 # Deno coverage
-cov_profile/*
 /cov_profile/
 /Memo.md
 /Memo.txt
 /demo.html
+/coverage/

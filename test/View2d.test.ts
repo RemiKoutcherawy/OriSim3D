@@ -1,10 +1,9 @@
-// NOSONAR - SonarQube's S2187 test-detection doesn't recognize Deno's Deno.test()/t.step()
-// API as test cases; this file contains 3 t.step() sub-tests (6 assertions) for View2d.js.
 import { View2d } from "../js/View2d.js";
 import { Model } from "../js/Model.js";
+import { describe, it } from "node:test";
 import { assertEquals } from "@std/assert";
 
-Deno.test("View2d", async (t) => {
+describe("View2d", () => {
     const calls: { method: string; args: unknown[] }[] = [];
     const mockContext = {
         font: "",
@@ -42,7 +41,7 @@ Deno.test("View2d", async (t) => {
     // deno-lint-ignore no-explicit-any
     const view2d = new View2d(model, mockCanvas as any);
 
-    await t.step("drawFaces renders face index and normal sign", () => {
+    it("drawFaces renders face index and normal sign", () => {
         calls.length = 0;
         view2d.drawFaces(model.faces);
         const textCalls = calls.filter((c) => c.method === "fillText");
@@ -53,7 +52,7 @@ Deno.test("View2d", async (t) => {
         assertEquals(texts.includes("+"), true);
     });
 
-    await t.step("drawSegments renders segment index and angle between faces", () => {
+    it("drawSegments renders segment index and angle between faces", () => {
         calls.length = 0;
         view2d.drawSegments(model.segments);
         const textCalls = calls.filter((c) => c.method === "fillText");
@@ -62,7 +61,7 @@ Deno.test("View2d", async (t) => {
         assertEquals(texts.includes("0"), true);
     });
 
-    await t.step("drawModel executes completely without errors", () => {
+    it("drawModel executes completely without errors", () => {
         calls.length = 0;
         view2d.drawModel();
         assertEquals(calls.length > 0, true);
