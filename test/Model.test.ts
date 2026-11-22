@@ -434,6 +434,43 @@ describe("Model", () => {
             model.splitParallel2d(model.segments[0], model.points[0]);
             assertEquals(model.faces.length, before);
         });
+        // Regression: a finite crease that enters a face but ends inside must not
+        // cut border segments. Previously addIntersectionPoint ran during the walk,
+        // then an early return left dangling edges and a face missing the new vertex.
+        it("splitFaceBySegment2d stub ending inside face leaves model intact", () => {
+            const model = new Model().init(200, 200);
+            const face = model.faces[0];
+            // Enters left edge at (-200,0), ends at the center — never exits
+            model.splitFaceBySegment2d(face, new Point(-200, 0, -200, 0, 0), new Point(0, 0, 0, 0, 0));
+            assertEquals(model.faces.length, 1, 'face must not split');
+            assertEquals(model.points.length, 4, 'no intersection point kept');
+            assertEquals(model.segments.length, 4, 'no border segment cut');
+            assertEquals(face.points.length, 4, 'face polygon unchanged');
+            // Every segment still borders the face (no dangling cut)
+            for (const s of model.segments) {
+                assertEquals(Model.incidentFaces(model, s).length, 1, 'segment still incident to the face');
+            }
+        });
+        // Regression: a crease that only clips a sliver (area ≤ EPSILON) used to
+        // split the two crossed edges, then skip commitSplit — same dangling-edge bug.
+        it("splitFaceBySegment2d tiny clip below area epsilon leaves model intact", () => {
+            const model = new Model().init(200, 200);
+            const face = model.faces[0];
+            // Line through (-200,-199.9) and (-199.9,-200), extended past both edges.
+            // Clipped triangle area = 0.005 < EPSILON(1).
+            model.splitFaceBySegment2d(
+                face,
+                new Point(-210, -189.9, -210, -189.9, 0),
+                new Point(-189.9, -210, -189.9, -210, 0),
+            );
+            assertEquals(model.faces.length, 1, 'sliver must not become a face');
+            assertEquals(model.points.length, 4, 'no intersection points kept');
+            assertEquals(model.segments.length, 4, 'no border segment cut');
+            assertEquals(face.points.length, 4, 'face polygon unchanged');
+            for (const s of model.segments) {
+                assertEquals(Model.incidentFaces(model, s).length, 1);
+            }
+        });
     });
     describe("bisector", () => {
         it("bisector2d", () => {

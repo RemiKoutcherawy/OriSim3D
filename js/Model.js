@@ -247,8 +247,16 @@ export class Model {
         return inter;
     }
 
+    // Split face by a finite 2d segment. Two-phase: walk the polygon without mutating
+    // the model, then commit edge splits only if both halves are non-degenerate.
+    // Mutating during the walk was wrong when the segment enters a face but does not
+    // exit it (or only clips a sliver below EPSILON): an early return / failed area
+    // check left border segments cut while the face polygon still skipped the new
+    // vertex — dangling edges, T-junctions, visibly broken graphics.
     splitFaceBySegment2d(face, a, b) {
         const left = [], right = [];
+        // Deferred edge splits: {last, current, inter} — applied only on commit
+        const pending = [];
         const EPSILON = 1;
         // Segment from last to current
         let last = face.points[face.points.length - 1];
@@ -286,25 +294,35 @@ export class Model {
                 if (inter === undefined) return;
                 // Origami: lift 2d intersection onto the 3d crease
                 Point.align3dFrom2d(last, current, inter);
-                this.addIntersectionPoint(inter, left, right, last, current, face);
+                left.push(inter);
+                right.push(inter);
+                pending.push({last, current, inter});
                 (currSide < 0 ? left : right).push(current);
             }
             last = current;
             dLast = dCurrent;
         }
-        // Discard degenerated polygons artifacts
-        // Modify initial face and add new face if not degenerated
+        // Discard degenerated polygons artifacts — and only then mutate the model
         if (Math.abs(Face.area2dFlat(left)) > EPSILON && Math.abs(Face.area2dFlat(right)) > EPSILON) {
+            for (const {last: edgeLast, current: edgeCurrent, inter} of pending) {
+                this.applyIntersectionSplit(inter, left, right, edgeLast, edgeCurrent, face);
+            }
             this.commitSplit(face, left, right);
         }
     }
 
-    addIntersectionPoint(inter, left, right, last, current, face) {
-        // Add intersection to both sides
-        inter = this.addPoint(inter.xf, inter.yf, inter.x, inter.y, inter.z);
-        left.push(inter);
-        right.push(inter);
-        // Set Segment [last,current] to [last,inter]
+    // Canonicalize a deferred intersection into the model and cut the crossed edge.
+    // Replaces temporary `inter` refs in left/right with the model point.
+    applyIntersectionSplit(inter, left, right, last, current, face) {
+        const canonical = this.addPoint(inter.xf, inter.yf, inter.x, inter.y, inter.z);
+        if (canonical !== inter) {
+            for (const arr of [left, right]) {
+                for (let i = 0; i < arr.length; i++) {
+                    if (arr[i] === inter) arr[i] = canonical;
+                }
+            }
+        }
+        inter = canonical;
         const segment = this.getSegment(last, current);
         if (segment) {
             // When splitting a single face, any other face sharing this edge must also
@@ -432,9 +450,11 @@ export class Model {
         this.splitAllFacesBySegment2d(p1, p2);
     }
 
-    // Split faces by a line perpendicular to [p1,p2] passing by point
+    // Split faces by a line perpendicular to [p1,p2] passing by point.
+    // Uses an infinite line (like splitPerpendicular3d's plane), not the finite
+    // stub [point, foot]: a stub that ends inside a face never finishes the cut.
     splitPerpendicular2d(s, point) {
-        this.splitAllFacesBySegment2d(point, Segment.project2d(s, point));
+        this.splitAllFacesByLine2d(point, Segment.project2d(s, point));
     }
 
     // Split faces by a plane perpendicular to [p1,p2] passing by point

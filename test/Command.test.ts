@@ -125,11 +125,14 @@ describe('Command', () => {
     });
     it('command perpendicular 2d', () => {
         cde.command('d 200 200').anim();
+        // Foot of P1 on S0 is P1 itself → degenerate line, no split
         cde.command('p2d S0 P1').anim();
         assertEquals(model.segments.length, 4);
+        // Interior point: perpendicular is an infinite line, full crease across the face
         model.points.push(new Point(0, 0, 0, 0, 0));
         cde.command('p2d S0 P4').anim();
-        assertEquals(model.segments.length, 5);
+        assertEquals(model.faces.length, 2);
+        assertEquals(model.segments.length, 7);
     });
     it('command parallel 3d', () => {
         cde.command('d 200 200').anim();
