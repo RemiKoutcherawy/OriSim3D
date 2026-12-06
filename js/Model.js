@@ -547,9 +547,11 @@ export class Model {
     adjust(point) {
         // Take all segments containing point p
         const segments = this.searchSegmentsOnePoint(point);
-        let max = 0.1;
+        let max = Infinity;
         // Iterate while the length difference between 2d and 3d is > 1e-3
-        for (let i = 0; max > 0.001 && i < 200; i++) {
+        // and still decreasing: an over-constrained point plateaus above 1e-3
+        for (let i = 0; i < 200; i++) {
+            const prev = max;
             max = 0;
             // Pm is the medium point
             const pm = new Vector3(0, 0, 0);
@@ -576,19 +578,22 @@ export class Model {
                 point.y = pm.y / segments.length;
                 point.z = pm.z / segments.length;
             }
+            if (max <= 0.001 || max >= prev - 1e-6) break;
         }
         return max;
     }
 
     // Adjust list of points 3d
     adjustList(list) {
-        let max = 0.1;
-        for (let i = 0; max > 0.001 && i < 200; i++) {
+        let max = Infinity;
+        for (let i = 0; i < 200; i++) {
+            const prev = max;
             max = 0;
             for (const point of list) {
                 const d = Math.abs(this.adjust(point));
                 if (d > max) max = d;
             }
+            if (max <= 0.001 || max >= prev - 1e-6) break;
         }
         return max;
     }

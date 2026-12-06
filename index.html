@@ -89,16 +89,16 @@
   <span id="timelineLabel">0/0</span>
 </div>
 <nav id="nav">
-  <details name="nav-menu">
-    <summary>Plis de base<span class="chev">›</span></summary>
-    <button type="button" data-load="all-folds">Tous les plis de base</button>
-    <button type="button" data-load="squash-fold">Squash fold</button>
-    <button type="button" data-load="rabbit-ear-fold">Rabbit-ear fold</button>
-    <button type="button" data-load="reverse-fold">Reverse fold</button>
-    <button type="button" data-load="square-base">Square base</button>
-    <button type="button" data-load="triangle-base">Triangle base</button>
-    <button type="button" data-load="petal-fold">Petal fold</button>
-  </details>
+<!--  <details name="nav-menu">-->
+<!--    <summary>Plis de base<span class="chev">›</span></summary>-->
+<!--    <button type="button" data-load="all-folds">Tous les plis de base</button>-->
+<!--    <button type="button" data-load="squash-fold">Squash fold</button>-->
+<!--    <button type="button" data-load="rabbit-ear-fold">Rabbit-ear fold</button>-->
+<!--    <button type="button" data-load="reverse-fold">Reverse fold</button>-->
+<!--    <button type="button" data-load="square-base">Square base</button>-->
+<!--    <button type="button" data-load="triangle-base">Triangle base</button>-->
+<!--    <button type="button" data-load="petal-fold">Petal fold</button>-->
+<!--  </details>-->
 
   <details name="nav-menu">
     <summary>Exemples<span class="chev">›</span></summary>
@@ -305,29 +305,27 @@
   bisector2d s2 s6
   bisector2d s11 s6
   offset -1 f0 f4 f5 f1 f3
-  t 1000 r s16 180 p2 p7
-  t 1000 r s20 -180 p3 p9
+  t 300 r s16 180 p2 p7
+  t 300 r s20 -180 p3 p9
   // Crease the folded flaps along the future wing line
-  split s15 0.5
+  split s14 0.5
   split s3 0.5
-  by3d p10 p14
-  by3d p12 p15
+  by2d p15 p14
   // Fold in half along the center
   offset -2 f1 f3 f6 f7 f9
-  t 1000 r s6 170 p0 p8 p13 p12 p3 p9 p15
-  t 200 ty -45
+  t 300 r s24 170 p0 p8 p13 p12 p15
+  t 300 r s24 10 p1 p6 p10 p11 p14
   // Open the wings to fly
-  t 300 r s9 80 p1 p11
-  t 300 r s17 80 p0 p13
+  t 300 r s13 80 p1 p11
+  t 300 r s12 80 p0 p12
   // Stand the fuselage up, wings toward the camera
   t 500 tz 90
+  t 500 tx 45
   t 500 fit
   // Show
   iao
   t 1000 z 0.5 0 0
   t 1000 fit
-  iao
-  t 1000 ty 360
 </template>
 
 <template id="cocotte">
@@ -348,7 +346,7 @@
   o -1 f15 f20
   t 100 rotate s27 180 p5 p22 p2
   // Lift up top right corner
-  t 100 r s53 -100 p22 a p2 p7 p18
+  t 100 r s53 -100 p22 a p2 p18
   // Fold from right
   o -1 f23
   t 100 r s45 180 p7 p12 p1 a p2 p18
