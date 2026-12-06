@@ -201,6 +201,15 @@ describe("Model", () => {
         assertEquals(model.sharedSegments(f0, unrelated).length, 0);
     });
     describe("split", () => {
+        it("splitFaceBySegment2d ending inside the face leaves the model unchanged", () => {
+            const model = new Model().init(200, 200);
+            // Enters through the left edge [3,0] but stops inside the face
+            model.splitAllFacesBySegment2d(new Point(-235, 176), new Point(-59, 165));
+            assertEquals(model.faces.length, 1, 'face should not be split');
+            assertEquals(model.points.length, 4, 'no intersection point added');
+            assertEquals(model.segments.length, 4, 'left edge should not be cut');
+            assertEquals(model.getSegment(model.points[3], model.points[0]) !== undefined, true, 'segment [3,0] kept');
+        });
         it("splitFaceByPlane3d", () => {
             const model = new Model().init(200, 200);
             let plane = Plane.by(model.points[1], model.points[3]);

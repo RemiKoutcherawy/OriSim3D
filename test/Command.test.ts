@@ -129,7 +129,7 @@ describe('Command', () => {
         assertEquals(model.segments.length, 4);
         model.points.push(new Point(0, 0, 0, 0, 0));
         cde.command('p2d S0 P4').anim();
-        assertEquals(model.segments.length, 5);
+        assertEquals(model.segments.length, 4);
     });
     it('command parallel 3d', () => {
         cde.command('d 200 200').anim();

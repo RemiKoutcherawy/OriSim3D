@@ -37,16 +37,6 @@ function stripModuleSyntax(source) {
         .join('\n');
 }
 
-// js/lib/mat4.js is imported elsewhere as `import * as mat4 from './lib/mat4.js'`
-// and called as mat4.create() etc. Wrap its (export-stripped) functions in an IIFE
-// that returns them as a `mat4` namespace object, so every `mat4.xxx()` call site
-// in Helper.js / View3d.js keeps working unmodified.
-function buildMat4Namespace(source) {
-    const stripped = stripModuleSyntax(source);
-    const names = [...source.matchAll(/^export (?:function|const) (\w+)/gm)].map((m) => m[1]);
-    return `const mat4 = (function () {\n${stripped}\nreturn {${names.join(', ')}};\n})();`;
-}
-
 async function main() {
     const index = await readText('index.html');
 
@@ -71,7 +61,6 @@ async function main() {
     // falling back to models/cocotte.txt) must become inline <template> tags so
     // load(id) finds them via document.getElementById(id) and never calls fetch().
     const fetchedTemplates = [
-        ['squash-fold', 'templates/squash-fold.txt'],
         ['rabbit-ear-fold', 'templates/rabbit-ear-fold.txt'],
         ['reverse-fold', 'templates/reverse-fold.txt'],
         ['square-base', 'templates/square-base.txt'],
@@ -92,9 +81,8 @@ async function main() {
     const moduleFiles = [
         'js/Vector3.js', 'js/Point.js', 'js/Segment.js', 'js/Face.js', 'js/Plane.js',
         'js/Model.js', 'js/Interpolator.js', 'js/ReadWrite.js', 'js/Command.js',
-        'js/CommandArea.js', 'js/Timeline.js', 'js/Helper.js', 'js/View2d.js', 'js/View3d.js',
+        'js/CommandArea.js', 'js/Timeline.js', 'js/View3d.js', 'js/Helper.js', 'js/View2d.js',
     ];
-    const mat4Namespace = buildMat4Namespace(await readText('js/lib/mat4.js'));
     const modules = (await Promise.all(moduleFiles.map(async (f) => stripModuleSyntax(await readText(f)))));
 
     // The page's own init script, same transform (its imports are now satisfied by
@@ -120,9 +108,6 @@ ${afterScript}<script type="module">
 // <script type="module"> — a plain <script> here would run immediately, before
 // the parser reaches those <template> tags, and "Template not found" for all of
 // them.
-// ---- Bundled js/lib/mat4.js ----
-${mat4Namespace}
-
 // ---- Bundled js/*.js (dependency order; import/export stripped) ----
 ${modules.join('\n\n')}
 

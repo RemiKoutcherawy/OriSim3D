@@ -257,9 +257,8 @@
       syncToggles();
     }
 
-
     // Chargement du template "test" au lancement
-    load('test');
+    load('cocotte');
 
   }
 
@@ -291,11 +290,10 @@
   t 1000  r s15 -180 p3 r s11 -180 p1 r s7 180 p2 p5 p7
   t 500 fit
   check
-<!--  t 1000 r s5 -90 p8 r s6 90 p7 r s13 -90 p5 p2 p3-->
 </template>
 
 <template id="plane">
-  // Paper airplane by Vibe Mistral
+  // Paper airplane
   define 200 200
   textures
   // Center crease
@@ -347,41 +345,45 @@
   t 100 r s54 -180 p3 p17 p19
   t 100 ty 180
   // Fold from top
-  t 100 rotate s27 170 p5 p22 p2
+  o -1 f15 f20
+  t 100 rotate s27 180 p5 p22 p2
   // Lift up top right corner
   t 100 r s53 -100 p22 a p2 p7 p18
   // Fold from right
-  t 100 r s45 170 p7 p12 p1 a p2 p18
+  o -1 f23
+  t 100 r s45 180 p7 p12 p1 a p2 p18
   // Flatten leg
-  t 100 r s53 45 p22 a p2 p18
+  t 100 r s53 60 p22 a p2 p18
   // Lay leg flat
-  t 100 r s53 30 p22 p2 p18
+  t 100 r s53 20 p22 p2 p18
   // Lift up bottom right corner
   t 100 r s50 -100 p12 a p1 p24
   // Fold from bottom
-  t 100 r s23 170 p0 p21 p4 a p1 p24
+  o -1 f0 f7 f1
+  t 100 r s23 180 p0 p21 p4 a p1 p24
   // Flatten leg
-  t 100 r s51 45 p24 a p1 p12
+  t 100 r s51 80 p24 a p1 p12
   // Lay leg flat
-  t 100 r s51 80 p12 p1 p24 a p12
+  t 100 r s51 70 p12 p1 p24 a p12
   // Lift bottom left corner
   t 100 r s48 -100 p21 a p0 p9
   // Fold from left
-  t 100 r s37 -170 p8 a p0 p9
+  o -1 f8
+  t 100 r s37 -180 p8 a p0 p9
   // Flatten leg
-  t 100 r s48 -45 p9 a p0 p9
+  t 100 r s48 -60 p9 a p0 p9
   // Lay leg flat
   t 100 r s48 -70 p21 p9 p0 a p9
   // Fold along median and open beak
   t 100 r s28 -180 p19 p5 p7 p22 p2 p14 p15 p18 p23 r s38 -170 p3
   // Pretty
-  r s50 -5 p12 a p1
-  offset // Remove offset for all faces
+  o -1 f4
   // Beak
   t 100 r s54 15 p19 r s55 15 p17 a p3
   // Tail
-  t 100 r s13 -10 p24 p12 p1
-  a p12 p24 p1
+  t 100 r s13 -15 p24 p12 a p1
+  t 100 r s50 -15 p12 a p1
+  check
   // Show
   t 100 tz -45
   iao

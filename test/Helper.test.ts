@@ -226,14 +226,11 @@ describe("Helper Tests", () => {
     const { model, helper } = setup();
     const s0 = model.segments[0]; // canvas (-200,-200)-(200,-200), 200 away from (0,0)
 
-    // Pulled halfway to the axis: half of a quarter turn
-    assertEquals(helper.rotationLabel(s0, 0, 0, 0, -100), -40);
+    // Pulled halfway to the axis: quarter turn
+    assertEquals(helper.rotationLabel(s0, 0, 0, 0, -100), -90);
 
-    // Onto the axis: a quarter turn
-    assertEquals(helper.rotationLabel(s0, 0, 0, 200, -200), -90);
-
-    // Onto its mirror image across the axis: folded flat
-    assertEquals(helper.rotationLabel(s0, 0, 0, 0, -400), -180);
+    // Onto the axis: folded flat
+    assertEquals(helper.rotationLabel(s0, 0, 0, 200, -200), -180);
 
     // Moving parallel to the axis, or away from it, never folds
     assertEquals(helper.rotationLabel(s0, 0, 0, 150, 0), 0);
@@ -969,7 +966,7 @@ describe("Helper Tests", () => {
 
   it("canvasDragToWorld3d unprojects at constant depth", async () => {
     const { model, command } = setup();
-    const mat4 = await import("../js/lib/mat4.js");
+    const { mat4 } = await import("../js/View3d.js");
     const helper = new Helper(model, command, { canvasView: mat4.create() });
     const p = model.points[0];
     p.x = 10;

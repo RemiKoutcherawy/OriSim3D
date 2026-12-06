@@ -8,7 +8,7 @@ Browser-based origami simulator: 2D crease-pattern editor and live 3D fold previ
 
 - **No build step, no npm, no framework.** The app is plain ES modules: `index.html` loads `js/*.js` directly via `<script type="module">`.
 - The only tool is **Deno** (used for tests and a local file server). On this machine it lives at `/opt/homebrew/bin/deno` and may not be on the shell PATH — use the full path if `deno` is not found.
-- `deno.json` only maps `@std/assert` (jsr) for tests; there are no other dependencies. `js/lib/mat4.js` is a trimmed local copy of gl-matrix, not an npm package.
+- `deno.json` only maps `@std/assert` (jsr) for tests; there are no other dependencies. Matrix math (`mat4`) is included directly in `js/View3d.js`.
 
 ### Commands
 
@@ -64,9 +64,9 @@ open http://localhost:8000
 - Translates raw mouse/touch events on the 2D canvas into `Command` calls: click to select/mark points, segments, faces; drag point→point adds a crease (or a perpendicular crease if one exists); drag segment→segment adds a bisector; drag on a point rotates around the currently selected segment; swipes undo/turn the model. This is the only layer that knows about pointer gestures — it never touches rendering or the model directly, it emits commands.
 
 ### Rendering
-(`js/View2d.js`, `js/View3d.js`, `js/lib/`)
+(`js/View2d.js`, `js/View3d.js`)
 - `View2d` draws the flat crease pattern (the `xf,yf` coordinates) on `#canvas2d`.
-- `View3d` renders the folded 3D paper via raw WebGL on `#canvas3d`/`#overlay`, using `js/lib/mat4.js` for matrix/vector math.
+- `View3d` renders the folded 3D paper via raw WebGL on `#canvas3d`/`#overlay`, using built-in `mat4` utilities for matrix/vector math.
 - The `index.html` `loop()` function is the single render/animation loop: it calls `command.anim()` each frame to advance any in-flight command animation, then redraws both views.
 
 ### Persistence

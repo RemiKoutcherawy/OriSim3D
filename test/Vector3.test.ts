@@ -1,5 +1,5 @@
 import { Vector3 } from "../js/Vector3.js";
-import * as mat4 from "../js/lib/mat4.js";
+import { mat4 } from "../js/View3d.js";
 import { describe, it } from "node:test";
 import { assertEquals } from "@std/assert";
 

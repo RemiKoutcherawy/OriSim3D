@@ -2,7 +2,7 @@ import {Segment} from './Segment.js';
 import {Face} from './Face.js';
 import {Vector3} from './Vector3.js';
 import {State} from './Model.js';
-import * as mat4 from './lib/mat4.js';
+import {mat4} from './View3d.js';
 
 const CLICK_PX_MOUSE = 12;
 const CLICK_PX_TOUCH = 24;
@@ -281,9 +281,7 @@ export class Helper {
 
     // Signed rotation angle (degrees) when pulling the reference point (where
     // the drag started) toward the axis, proportional to how far it went: the
-    // grabbed point reaching the axis is 90°, reaching its mirror image across
-    // it is 180°; moving parallel to the axis or away from it doesn't fold.
-    // Uses canvasPoint() so 2d (xf,-yf) and 3d (xCanvas,yCanvas) stay consistent.
+    // grabbed point reaching the axis is 180°
     rotationLabel(s, refX, refY, x, y) {
         const p1 = this.canvasPoint(s.p1), p2 = this.canvasPoint(s.p2);
         const dx = p2.xf - p1.xf, dy = p2.yf - p1.yf;
@@ -293,7 +291,7 @@ export class Helper {
         const distFirst = distance(refX, refY);
         if (Math.abs(distFirst) < 1e-6) return 0;
         const ratio = Math.max(-1, Math.min(1, distance(x, y) / distFirst));
-        let angle = (1 - ratio) * 90 * Math.sign(distFirst);
+        let angle = (1 - ratio) * 180 * Math.sign(distFirst);
         angle = Math.round(angle / 10) * 10;
         return Math.abs(angle) < 10 ? 0 : angle;
     }
@@ -585,16 +583,7 @@ export class Helper {
     }
 
     // command.command() only enqueues — the model applies it on the next
-    // animation frame. A crease command is never animated ('t ...'), so it is
-    // always fully applied by exactly one command.anim() call; running that
-    // now (only when nothing else is already mid-animation) shows the result
-    // immediately instead of a frame late. Also rebuilds the WebGL buffers
-    // right away when something was actually applied: this bypasses the
-    // render loop's own command.anim() check (the one that normally gates
-    // initBuffers()/initModelView()), so without this the loop's next call
-    // finds nothing left to apply and never uploads the change to canvas3d,
-    // even though the model (and canvas2d, drawn straight from it) already
-    // reflects it.
+    // animation frame.
     runQueuedNow() {
         if (this.model.state === State.run && this.command.anim()) {
             this.view3d?.initBuffers();
@@ -603,11 +592,7 @@ export class Helper {
     }
 
     // Straight crease through both points ('by'). Just marks the crease —
-    // mountain/valley is only meaningful once actually folded, so the new
-    // segment is left unassigned ('U') regardless of drag direction.
-    // 'by' cuts along the line through a and b: when they already share a
-    // segment that line is that very segment, so 'by' would split nothing —
-    // fall back to 'c' (cross), the coincidence-fold that brings a onto b.
+    // If 'by' splits, nothing falls back to 'c' (cross) that brings a onto b.
     creaseTwoPoints(a, b) {
         const across = this.model.getSegment(a, b);
         if (this.currentCanvas === '2d') {
@@ -650,9 +635,7 @@ export class Helper {
             this.downFace.points.forEach(p => pts.add(p));
         }
         if (this.downPoint) pts.add(this.downPoint);
-        // Axis endpoints don't move when rotating around that axis; excluding them
-        // keeps the command's point list honest and avoids floating-point drift
-        // from rotating a point that should stay exactly put.
+        // Axis endpoints don't move when rotating around that axis
         pts.delete(axis.p1);
         pts.delete(axis.p2);
         return [...pts].map(p => this.id(p));

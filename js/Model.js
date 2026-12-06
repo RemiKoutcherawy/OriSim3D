@@ -175,8 +175,8 @@ export class Model {
     // Not exactly 0 for distance but epsilon = 10
     splitFaceByPlane3d(face, plane) {
         const left = [], right = [];
-        let lastInter;
-        const epsilon = 10;
+        const crossings = [];
+        const epsilon = 1;
         const side = (d) => {
             if (Math.abs(d) <= epsilon) return 0;
             if (d < 0) return -1;
@@ -199,7 +199,6 @@ export class Model {
             else if (currSide === 0) {
                 left.push(current);
                 right.push(current);
-                lastInter = current;
             }
             // last on plane, current on left or right // 6 7
             else if (lastSide === 0) {
@@ -210,10 +209,12 @@ export class Model {
                 const inter = Face.intersectionPlaneSegment(plane, last, current);
                 if (inter) {
                     Point.align2dFrom3d(last, current, inter);
-                    lastInter = this.addIntersection3d(inter, left, right, dCurrent, current, last, lastInter);
-                } else {
-                    (currSide < 0 ? left : right).push(current);
+                    // Model is modified only if the split is committed
+                    crossings.push({inter, last, current});
+                    left.push(inter);
+                    right.push(inter);
                 }
+                (currSide < 0 ? left : right).push(current);
             }
             last = current;
             dLast = dCurrent;
@@ -222,33 +223,14 @@ export class Model {
         // Modify initial face and add new face if not degenerated
         // Discard degenerated polygons artifacts
         if (polygonArea3d(left) && polygonArea3d(right)) {
+            this.commitCrossings(crossings, left, right, face);
             this.commitSplit(face, left, right);
         }
     }
 
-    addIntersection3d(inter, left, right, dCurrent, current, last, lastInter) {
-        inter = this.addPoint(inter.xf, inter.yf, inter.x, inter.y, inter.z);
-        left.push(inter);
-        right.push(inter);
-        (dCurrent < 0 ? left : right).push(current);
-
-        // Set Segment [last,current] to [last,inter]
-        const segment = this.getSegment(last, current);
-        if (segment) Model.splitSegment(segment, last, inter);
-        // Add a new segment
-        this.addSegment(inter, current);
-
-        // Eventually, if last intersection was on plane,
-        // add a segment from the last intersection to inter
-        if (lastInter && inter !== lastInter) {
-            this.addSegment(lastInter, inter);
-            return undefined;
-        }
-        return inter;
-    }
-
     splitFaceBySegment2d(face, a, b) {
         const left = [], right = [];
+        const crossings = [];
         const EPSILON = 1;
         // Segment from last to current
         let last = face.points[face.points.length - 1];
@@ -286,7 +268,10 @@ export class Model {
                 if (inter === undefined) return;
                 // Origami: lift 2d intersection onto the 3d crease
                 Point.align3dFrom2d(last, current, inter);
-                this.addIntersectionPoint(inter, left, right, last, current, face);
+                // Model is modified only if the split is committed
+                crossings.push({inter, last, current});
+                left.push(inter);
+                right.push(inter);
                 (currSide < 0 ? left : right).push(current);
             }
             last = current;
@@ -295,15 +280,31 @@ export class Model {
         // Discard degenerated polygons artifacts
         // Modify initial face and add new face if not degenerated
         if (Math.abs(Face.area2dFlat(left)) > EPSILON && Math.abs(Face.area2dFlat(right)) > EPSILON) {
+            this.commitCrossings(crossings, left, right, face);
             this.commitSplit(face, left, right);
         }
     }
 
-    addIntersectionPoint(inter, left, right, last, current, face) {
-        // Add intersection to both sides
+    // Add pending intersections to the model
+    commitCrossings(crossings, left, right, face) {
+        for (const {inter, last, current} of crossings) {
+            const point = this.addIntersectionPoint(inter, last, current, face);
+            for (const side of [left, right]) {
+                side.forEach((p, i) => { if (p === inter) side[i] = point; });
+            }
+        }
+        // An intersection merged with an existing vertex would appear twice
+        for (const side of [left, right]) {
+            for (let i = side.length - 1; i >= 0 && side.length > 1; i--) {
+                if (side[i] === side[(i + 1) % side.length]) side.splice(i, 1);
+            }
+        }
+    }
+
+    addIntersectionPoint(inter, last, current, face) {
         inter = this.addPoint(inter.xf, inter.yf, inter.x, inter.y, inter.z);
-        left.push(inter);
-        right.push(inter);
+        // Intersection merged with an end of the segment, nothing to cut
+        if (inter === last || inter === current) return inter;
         // Set Segment [last,current] to [last,inter]
         const segment = this.getSegment(last, current);
         if (segment) {
@@ -379,17 +380,10 @@ export class Model {
 
     // Split all faces by a line defined by two points on 2d crease pattern
     splitAllFacesByLine2d(a, b) {
-        // Vector from a to b, extended
-        const dx = (b.xf - a.xf) * 1000, dy = (b.yf - a.yf) * 1000;
-        this.splitAllFacesBySegment2d(
-            new Point(a.xf + dx, a.yf + dy),
-            new Point(b.xf - dx, b.yf - dy),
-        );
+        this.forEachFaceReverse((face) => this.splitFaceByLine2d(face, a, b));
     }
 
-    // Split a single face by the line through a,b, extended just far enough to clear that
-    // face (unlike splitAllFacesByLine2d's fixed 1000x, which mixes huge and tiny magnitudes
-    // and can lose intersections to floating-point noise when the line grazes a vertex).
+    // Split a single face by the line through a,b, extended far enough to clear that face
     splitFaceByLine2d(face, a, b) {
         const dx = b.xf - a.xf, dy = b.yf - a.yf;
         const len = Math.hypot(dx, dy);
