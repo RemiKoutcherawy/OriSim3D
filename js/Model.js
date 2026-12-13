@@ -172,7 +172,7 @@ export class Model {
     //    < | 1 | 3 | 9 |
     //    0 | 6 | 4 | 7 |
     //    > | 8 | 5 | 2 |
-    // Not exactly 0 for distance but epsilon = 10
+    // Not exactly 0 for distance but epsilon = 1
     splitFaceByPlane3d(face, plane) {
         const left = [], right = [];
         const crossings = [];
@@ -244,26 +244,23 @@ export class Model {
             const dCurrent = Face.distance2dLineToPoint(a, b, current);
             const lastSide = side2d(dLast, EPSILON);
             const currSide = side2d(dCurrent, EPSILON);
-            if (lastSide === currSide) {
-                // Last and current on the same side, or both on the line
-                if (currSide < 0) left.push(current);
-                else if (currSide > 0) right.push(current);
-                else {
-                    // Don't split face if inter is on the line but not on the segment ab
-                    if (Segment.intersectionFlat(a, b, last, current) === undefined) return;
-                    left.push(current);
-                    right.push(current);
-                }
-            } else if (currSide === 0) {
-                // Last off the line, current on the line
+            // last and current on the same side // 1, 2
+            if (lastSide && lastSide === currSide) {
+                (currSide < 0 ? left : right).push(current);
+            }
+            // current on line // 3 4 5
+            else if (currSide === 0) {
+                // Don't split face if inter is on the line but not on the segment ab
                 if (Segment.intersectionFlat(a, b, last, current) === undefined) return;
                 left.push(current);
                 right.push(current);
-            } else if (lastSide === 0) {
-                // Last on the line, current on left or right
+            }
+            // last on line, current on left or right // 6 7
+            else if (lastSide === 0) {
                 (currSide < 0 ? left : right).push(current);
-            } else {
-                // Crossing: last on left, current on right, or the reverse
+            }
+            // last and current on different side, crossing // 8 9
+            else {
                 const inter = Segment.intersectionFlat(a, b, last, current);
                 if (inter === undefined) return;
                 // Origami: lift 2d intersection onto the 3d crease
