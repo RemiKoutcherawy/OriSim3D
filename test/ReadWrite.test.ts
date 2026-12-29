@@ -205,6 +205,19 @@ describe("ReadWrite", () => {
         assertEquals(cmd.nextFolds().flat(), []);
     });
 
+    it('foldArrows() chains the rotations of one animated line', () => {
+        const cmd = new Command(new Model().init(200, 200));
+        const run = (text: string) => { cmd.command(text); while (cmd.busy) cmd.anim(); };
+        run('d 200 200');
+        run('c2d p0 p1');
+        run('t 1 r s6 45 p1 p2 r s6 45 p1 p2');
+        const [first, second, ...more] = cmd.foldArrows();
+        assertEquals(more, []);
+        const xz = (p: {x: number, z: number}) => [Math.round(p.x) + 0, Math.round(Math.abs(p.z))];
+        assertEquals([first.from, first.to].map(xz), [[200, 0], [141, 141]]);
+        assertEquals([second.from, second.to].map(xz), [[141, 141], [0, 200]]);
+    });
+
     it('writeDiagrams writes the instruction sheet to disk', async () => {
         const steps = [new Model().init(200, 200), new Model().init(150, 150)];
         const filename = 'test/test-diagrams.svg';
@@ -365,7 +378,8 @@ describe("ReadWrite", () => {
         const input = rows(text);
         const output = rows(ReadWrite.modelToCp(model));
         assertEquals(model.segments.length, input.length);
-        assertEquals(model.faces.length > 0, true);
+        // Ends equal up to rounding noise are one point: V - E + F = 1
+        assertEquals([model.points.length, model.faces.length], [13, 14]);
         assertEquals(output.length, input.length);
         for (let i = 0; i < input.length; i++) {
             assertEquals(output[i].type, input[i].type);
@@ -395,11 +409,15 @@ describe("ReadWrite", () => {
         const fold = model.segments.find((s) => s.p1.xf === 0 && s.p2.xf === 0)!;
         const right = model.points.filter((p) => p.xf > 0);
         model.rotate(fold, 90, right);
-        const side = types().at(-1)!;
-        assertEquals(['2', '3'].includes(side), true);
+        const up = right.every((p) => p.z > 0);
+        assertEquals(types().at(-1), up ? '3' : '2', 'raised towards the front: valley');
         model.rotate(fold, -180, right);
-        assertEquals(types().at(-1), side === '2' ? '3' : '2');
+        assertEquals(types().at(-1), up ? '2' : '3');
+        fold.assignment = 'F';
+        assertEquals(types().at(-1), '4', 'a flat mark stays auxiliary');
         fold.assignment = 'M';
         assertEquals(types(), '1111112', 'the mark wins');
+        model.segments.forEach((s) => { s.assignment = 'F'; });
+        assertEquals(types(), '4444444', 'on the borders too');
     });
 });

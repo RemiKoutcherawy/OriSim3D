@@ -25,10 +25,13 @@ function reviverFold(key, value) {
 
 // Line types of the .cp format; any other crease is an auxiliary line, type 4
 const CP_ASSIGNMENTS = {1: 'B', 2: 'M', 3: 'V'};
-const CP_TYPES = {B: 1, M: 2, V: 3};
+const CP_TYPES = {B: 1, M: 2, V: 3, F: 4};
 
 // The mark when there is one. Otherwise an edge with a single face is a border, and a fold
-// in progress gives its side; once flat (180°) the side is lost, so the crease stays auxiliary.
+// in progress gives its side. Once flat (180°) the points are snapped to z = 0 and the side is
+// lost: the crease stays auxiliary unless it was marked.
+// A valley turns the front faces towards each other, as in the FOLD specification:
+// signedDihedralAngle() is negative there.
 function cpType(model, segment) {
     const type = CP_TYPES[segment.assignment];
     if (type) return type;
@@ -37,7 +40,7 @@ function cpType(model, segment) {
     if (faces.length !== 2) return 4;
     const angle = Model.signedDihedralAngle(faces[0], faces[1], segment.p1, segment.p2);
     if (Math.abs(angle) < 1 || Math.abs(angle) > 179) return 4;
-    return angle < 0 ? CP_TYPES.M : CP_TYPES.V;
+    return angle < 0 ? CP_TYPES.V : CP_TYPES.M;
 }
 
 function parseCpLine(line) {
@@ -50,10 +53,6 @@ function parseCpLine(line) {
     if (!Number.isInteger(type) || coordinates.some((value) => !Number.isFinite(value))) return null;
     const [x1, y1, x2, y2] = coordinates;
     return {type, x1, y1, x2, y2};
-}
-
-function cpPointKey(x, y) {
-    return `${Object.is(x, -0) ? 0 : x},${Object.is(y, -0) ? 0 : y}`;
 }
 
 function cpNumber(value) {
@@ -190,35 +189,26 @@ export class ReadWrite {
 
     static cpToModel(text) {
         const model = new Model();
-        const points = new Map();
+        const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).map(parseCpLine).filter(Boolean);
+        if (!lines.length) return model;
+        const xs = lines.flatMap((line) => [line.x1, line.x2]);
+        const ys = lines.flatMap((line) => [line.y1, line.y2]);
+        const min = (values) => values.reduce((a, b) => Math.min(a, b), Infinity);
+        const max = (values) => values.reduce((a, b) => Math.max(a, b), -Infinity);
+        const xMin = min(xs), yMin = min(ys);
+        const ratio = Math.max(max(xs) - xMin, max(ys) - yMin) / 400 || 1;
+        // Scaled first, so that addPoint() merges ends that differ only by rounding noise
+        // with the same tolerance whatever the size of the file
         const point = (x, y) => {
-            const key = cpPointKey(x, y);
-            if (!points.has(key)) {
-                const created = new Point(x, y, x, y, 0);
-                points.set(key, created);
-                model.points.push(created);
-            }
-            return points.get(key);
+            const xf = (x - xMin) / ratio - 200, yf = (y - yMin) / ratio - 200;
+            return model.addPoint(xf, yf, xf, yf, 0);
         };
-        for (const rawLine of String(text).replace(/^\uFEFF/, '').split(/\r?\n/)) {
-            const line = parseCpLine(rawLine);
-            if (!line) continue;
+        for (const line of lines) {
             const p1 = point(line.x1, line.y1);
             const p2 = point(line.x2, line.y2);
             if (p1 === p2) continue;
-            const segment = model.addSegment(p1, p2);
-            segment.assignment = CP_ASSIGNMENTS[line.type] ?? 'F';
+            model.addSegment(p1, p2).assignment = CP_ASSIGNMENTS[line.type] ?? 'F';
         }
-        if (!model.points.length) return model;
-        const {xMin, yMin, xMax, yMax} = model.get2DBounds();
-        const ratio = Math.max(xMax - xMin, yMax - yMin) / 400 || 1;
-        model.points.forEach((p) => {
-            p.xf = (p.xf - xMin) / ratio - 200;
-            p.yf = (p.yf - yMin) / ratio - 200;
-            p.x = p.xf;
-            p.y = p.yf;
-            p.z = 0;
-        });
         ReadWrite.rebuildCpFaces(model);
         return model;
     }

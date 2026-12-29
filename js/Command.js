@@ -75,7 +75,8 @@ export class Command {
     }
 
     // Arrows of step k, one per rotation: where the edge farthest from the axis starts, is
-    // halfway and lands, in 3d. Read from the history, so they follow undo and loaded scripts.
+    // halfway and lands, in 3d. Rotations of the same paper follow one another.
+    // Read from the history, so they follow undo and loaded scripts.
     foldArrows(k = this.cursor) {
         const tokens = this.instructions[k - 1]?.split(/\s+/) ?? [];
         if (!tokens.some((token) => token === 'r' || token === 'rotate')) return [];
@@ -85,22 +86,31 @@ export class Command {
             const sum = points.reduce((a, p) => ({x: a.x + p.x, y: a.y + p.y, z: a.z + p.z}), {x: 0, y: 0, z: 0});
             return new Vector3(sum.x / points.length, sum.y / points.length, sum.z / points.length);
         };
-        const arrows = [];
+        // Axes as they are at the start of the line, see freezeRotateAxes()
+        const freeze = ({p1, p2}) => ({p1: {x: p1.x, y: p1.y, z: p1.z}, p2: {x: p2.x, y: p2.y, z: p2.z}});
+        const axes = before.segments.map(freeze);
+        const rotations = [];
         tokens.forEach((token, i) => {
             if (token !== 'r' && token !== 'rotate') return;
-            const axis = before.segments[tokens[i + 1]?.slice(1)];
+            const axis = axes[tokens[i + 1]?.slice(1)];
             const angle = Number(tokens[i + 2]);
             const ids = [];
             for (let j = i + 3; /^p\d+$/i.test(tokens[j] ?? ''); j++) ids.push(Number(tokens[j].slice(1)));
-            if (!axis || !angle || !ids.length) return;
+            if (axis && angle && ids.length) rotations.push({axis, angle, ids});
+        });
+        const arrows = [];
+        rotations.forEach(({axis, angle, ids}, i) => {
             const distance = (id) => Vector3.pointLineDistance(before.points[id], axis.p1, axis.p2);
             const far = Math.max(...ids.map(distance));
             const edge = ids.filter((id) => distance(id) > far - 1);
             const from = mean(edge.map((id) => before.points[id]));
-            const to = mean(edge.map((id) => after.points[id]));
-            if (Vector3.distance(from, to) < 1) return;
             const over = new Vector3(from.x, from.y, from.z);
             before.rotate(axis, angle / 2, [over]);
+            before.rotate(axis, angle, ids.map((id) => before.points[id]));
+            // The last move ends where the paper really is, adjustments included
+            const moved = rotations.slice(i + 1).some((next) => edge.some((id) => next.ids.includes(id)));
+            const to = mean(edge.map((id) => (moved ? before : after).points[id]));
+            if (Vector3.distance(from, to) < 1) return;
             arrows.push({from, over, to});
         });
         return arrows;
