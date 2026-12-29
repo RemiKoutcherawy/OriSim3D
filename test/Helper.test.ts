@@ -226,19 +226,6 @@ describe("Helper Tests", () => {
     assertEquals(cmd[0], "parallel2d s0 p0");
   });
 
-  it("fold angles snap to 45°, Shift or the free angle button give the exact degree", () => {
-    const { model, helper } = setup();
-    const s0 = model.segments[0];
-    const angle = (y: number) => helper.rotationLabel(s0, 0, 0, 0, y);
-    assertEquals([-10, -40, -50, -100, -150, -200].map(angle), [0, -45, -45, -90, -135, -180]);
-    assertEquals(angle(-400), -180); // dropped past the axis, where the flap lands
-    helper.shiftKey = true;
-    assertEquals(angle(-40), -36);
-    helper.shiftKey = false;
-    helper.freeAngle = true;
-    assertEquals(angle(-40), -36);
-  });
-
   it("a pull below the first snapped angle neither folds nor creases", () => {
     const { model, command, helper } = setup();
     model.segments[0].select = true;
@@ -267,32 +254,34 @@ describe("Helper Tests", () => {
 
   it("m and v mark the hovered crease, twice clears, and undo works", () => {
     const { model, command, helper } = setup();
+    model.splitBy2d(model.points[0], model.points[2]);
     const cmd = captureCmd(command);
     const press = (key: string, tagName = "BODY") => helper.keydown({ key, target: { tagName } });
     press("m");
     assertEquals(cmd, []);
-    model.segments[1].hover = true;
+    model.segments[4].hover = true;
     press("m", "TEXTAREA");
     assertEquals(cmd, []);
     press("m");
-    assertEquals(model.segments[1].assignment, "M");
+    assertEquals(model.segments[4].assignment, "M");
     press("v");
-    assertEquals(model.segments[1].assignment, "V");
+    assertEquals(model.segments[4].assignment, "V");
     press("v");
-    assertEquals(model.segments[1].assignment, "U");
-    assertEquals(cmd, ["mountain s1", "valley s1", "unassign s1"]);
+    assertEquals(model.segments[4].assignment, "U");
+    assertEquals(cmd, ["mountain s4", "valley s4", "unassign s4"]);
     command.command("undo");
-    assertEquals(model.segments[1].assignment, "V");
+    assertEquals(model.segments[4].assignment, "V");
   });
 
-  it("the buttons mark the armed axis when nothing is hovered", () => {
+  it("the armed axis is marked when nothing is hovered, a border never is", () => {
     const { model, helper } = setup();
-    model.segments[2].select = true;
+    model.splitBy2d(model.points[0], model.points[2]);
+    model.segments[4].select = true;
     helper.assign("V");
-    assertEquals(model.segments[2].assignment, "V");
-    helper.assign("U");
-    helper.assign("U");
-    assertEquals(model.segments[2].assignment, "U");
+    assertEquals(model.segments[4].assignment, "V");
+    model.segments[2].hover = true;
+    helper.assign("M");
+    assertEquals([model.segments[2].assignment, model.segments[4].assignment], ["B", "V"]);
   });
 
   it("2d view: drag outside the paper pans, two fingers zoom, neither creases", () => {
@@ -903,7 +892,10 @@ describe("Helper Tests", () => {
   });
 
   // deno-lint-ignore no-explicit-any
-  function mockOverlayCanvas(onStroke: (ctx: any) => void) {
+  function mockOverlayCanvas(
+    onStroke: (ctx: any) => void,
+    onText: (text: unknown, x: number, y: number) => void = () => {},
+  ) {
     return {
       getContext: () => ({
         lineWidth: 0,
@@ -916,18 +908,23 @@ describe("Helper Tests", () => {
         closePath() {},
         moveTo() {},
         lineTo() {},
+        quadraticCurveTo(cx: number, cy: number) { this.control = [cx, cy]; },
+        control: [0, 0],
+        save() {},
+        restore() {},
         stroke() { onStroke(this); },
         fill() {},
         arc() {},
-        fillText() {},
+        fillText(text: unknown, x: number, y: number) { onText(text, x, y); },
       }),
     };
   }
 
-  it("draw() uses a green filled arrow when creasing (downPoint)", () => {
+  it("draw() uses a green straight arrow when creasing (downPoint)", () => {
     const { model, command } = setup();
     let strokeStyle = "";
-    const overlay = mockOverlayCanvas((ctx) => { strokeStyle = ctx.strokeStyle; });
+    let control: number[] = [];
+    const overlay = mockOverlayCanvas((ctx) => { strokeStyle = ctx.strokeStyle; control = ctx.control; });
     const helper = new Helper(model, command, null);
     helper.view3d = { overlay };
     helper.downPoint = model.points[0];
@@ -937,6 +934,25 @@ describe("Helper Tests", () => {
     helper.currentY = 10;
     helper.draw();
     assertEquals(strokeStyle, "green");
+    assertEquals(control, [5, 5]);
+  });
+
+  it("draw() puts the angle label past the tip, off the arrow", () => {
+    const { model, command } = setup();
+    const texts: [unknown, number, number][] = [];
+    const overlay = mockOverlayCanvas(() => {}, (...args) => { texts.push(args); });
+    const helper = new Helper(model, command, null);
+    helper.view3d = { overlay };
+    helper.downFace = model.faces[0];
+    helper.label = -90;
+    helper.firstX = helper.firstY = helper.currentX = 0;
+    helper.currentY = -150;
+    helper.draw();
+    const [text, x, y] = texts[0];
+    assertEquals(text, -90);
+    // Farther than the radius of the disc from the tip, on the side the arrow points to
+    assertEquals(Math.hypot(x, y + 150) > 20, true);
+    assertEquals(y < -170, true);
   });
 
   it("draw() uses an amber hollow arrow when folding (downFace)", () => {

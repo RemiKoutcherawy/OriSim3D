@@ -440,3 +440,28 @@ it("Segment crease assignment defaults to unassigned", () => {
   const seg = new Segment(new Point(0, 0), new Point(10, 0));
   assertEquals(seg.assignment, "U");
 });
+
+it("Segment.stroke draws the line of the assignment, at a constant size on screen", () => {
+  const strokes: { width: number; dash: number[]; color: string }[] = [];
+  const context = {
+    lineWidth: 0,
+    strokeStyle: "",
+    dash: [] as number[],
+    setLineDash(dash: number[]) { this.dash = dash; },
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    stroke() { strokes.push({ width: this.lineWidth, dash: this.dash, color: this.strokeStyle }); },
+  };
+  const seg = new Segment(new Point(0, 0), new Point(1, 1));
+  for (const type of ["U", "B", "V", "M"]) {
+    seg.assignment = type;
+    Segment.stroke(context, seg, 0, 0, 1, 1, { unit: 2 });
+  }
+  const [unmarked, border, valley, mountain] = strokes;
+  assertEquals([unmarked.dash, border.dash], [[], []]);
+  assertEquals(border.width > unmarked.width, true);
+  assertEquals([valley.dash, mountain.dash], [[18, 10], [24, 8, 4, 8]]);
+  assertEquals(strokes.every((s) => s.color === "black"), true);
+  assertEquals(context.dash, []);
+});

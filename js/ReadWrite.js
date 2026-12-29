@@ -28,10 +28,8 @@ const CP_ASSIGNMENTS = {1: 'B', 2: 'M', 3: 'V'};
 const CP_TYPES = {B: 1, M: 2, V: 3, F: 4};
 
 // The mark when there is one. Otherwise an edge with a single face is a border, and a fold
-// in progress gives its side. Once flat (180°) the points are snapped to z = 0 and the side is
-// lost: the crease stays auxiliary unless it was marked.
-// A valley turns the front faces towards each other, as in the FOLD specification:
-// signedDihedralAngle() is negative there.
+// in progress gives its side. Once flat (180°) the side is lost: the crease stays auxiliary
+// unless it was marked, by hand or while folding (see Command.markFolds).
 function cpType(model, segment) {
     const type = CP_TYPES[segment.assignment];
     if (type) return type;
@@ -40,7 +38,7 @@ function cpType(model, segment) {
     if (faces.length !== 2) return 4;
     const angle = Model.signedDihedralAngle(faces[0], faces[1], segment.p1, segment.p2);
     if (Math.abs(angle) < 1 || Math.abs(angle) > 179) return 4;
-    return angle < 0 ? CP_TYPES.V : CP_TYPES.M;
+    return angle < 0 ? CP_TYPES.M : CP_TYPES.V;
 }
 
 function parseCpLine(line) {
@@ -55,9 +53,10 @@ function parseCpLine(line) {
     return {type, x1, y1, x2, y2};
 }
 
+// Rounded: the intersections of creases carry floating point noise, 200.0000000000001 for 200
 function cpNumber(value) {
-    const normalized = Object.is(value, -0) ? 0 : value;
-    return Number.isInteger(normalized) ? normalized.toFixed(1) : String(normalized);
+    const rounded = Number(value.toFixed(8)) + 0; // no -0
+    return Number.isInteger(rounded) ? rounded.toFixed(1) : String(rounded);
 }
 
 function cpSplitEndpoints(model, segment) {
@@ -152,6 +151,8 @@ export class ReadWrite {
         };
         Object.assign(command.model, loaded, keep);
         command.reset();
+        // No instruction will follow: ask for the 3d buffers of the new model
+        command.changed = true;
         ReadWrite.syncCommandArea(command, '');
         return format;
     }
@@ -238,7 +239,12 @@ export class ReadWrite {
                     if (current !== loop[0]) loop.push(current);
                 }
                 if (current === loop[0] && used.size === boundary.length && loop.length >= 3) {
-                    model.addFace(loop);
+                    // Counterclockwise, whatever the order of the lines: the front towards the viewer
+                    const area = loop.reduce((sum, p, i) => {
+                        const next = loop[(i + 1) % loop.length];
+                        return sum + p.xf * next.yf - next.xf * p.yf;
+                    }, 0);
+                    model.addFace(area < 0 ? loop.reverse() : loop);
                 }
             }
             for (const segment of model.segments.filter((candidate) => candidate.assignment !== 'B')) {
@@ -354,7 +360,7 @@ export class ReadWrite {
             yMax = Math.max(yMax, p.yCanvas);
         }
         for (const arrow of arrows) {
-            const arrowBounds = Arrow.bounds(arrow.x1, arrow.y1, arrow.x2, arrow.y2, arrow);
+            const arrowBounds = Arrow.bounds(arrow);
             if (!arrowBounds) continue;
             xMin = Math.min(xMin, arrowBounds.xMin);
             yMin = Math.min(yMin, arrowBounds.yMin);
@@ -385,14 +391,10 @@ export class ReadWrite {
             const y2 = (s.p2.yCanvas - yMin + pad).toFixed(2);
             return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
         }).filter(Boolean).join('\n  ');
-        const arrowContent = arrows.map((arrow) => Arrow.svg(
-            arrow.x1 - xMin + pad,
-            arrow.y1 - yMin + pad,
-            arrow.x2 - xMin + pad,
-            arrow.y2 - yMin + pad,
-            arrow,
-        )).filter(Boolean).join('\n  ');
-        const content = `${polygons}\n  ${lines}${arrowContent ? `\n  ${arrowContent}` : ''}`;
+        const arrowContent = arrows.map((arrow) => Arrow.svg(arrow)).filter(Boolean).join('\n  ');
+        const arrowGroup = arrowContent
+            ? `\n  <g transform="translate(${(pad - xMin).toFixed(2)},${(pad - yMin).toFixed(2)})">\n  ${arrowContent}\n  </g>` : '';
+        const content = `${polygons}\n  ${lines}${arrowGroup}`;
         return {width, height, content};
     }
 

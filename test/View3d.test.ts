@@ -66,7 +66,6 @@ function createMockGL() {
 
     clearColor: () => {},
     enable: () => {},
-    disable: () => {},
     depthFunc: () => {},
     viewport: () => {},
 
@@ -82,7 +81,6 @@ function createMockGL() {
     activeTexture: () => {},
     clear: () => calls.push("clear"),
     drawArrays: () => calls.push("drawArrays"),
-    drawElements: () => calls.push("drawElements"),
   };
   return { gl, calls };
 }
@@ -152,8 +150,6 @@ describe("View3d", () => {
       assertEquals(view3d.modelView.length, 16);
       // Quad fan-triangulated into 2 triangles: 2 * 3 vertices * 3 coords
       assertEquals(view3d.vtx.length, 18);
-      // Contour: 4 edges * 2 indices
-      assertEquals(view3d.lin.length, 8);
     }, overlay);
   });
 
@@ -239,7 +235,8 @@ describe("View3d", () => {
 
       assertEquals(glCalls.includes("clear"), true);
       assertEquals(glCalls.includes("drawArrays"), true);
-      assertEquals(glCalls.includes("drawElements"), true); // model.lines defaults to true
+      // model.lines defaults to true: 4 borders, then the axis
+      assertEquals(ctxCalls.filter((c) => c.method === "stroke" && c.strokeStyle === "black").length, 4);
       assertEquals(ctxCalls.some((c) => c.method === "clearRect"), true);
       assertEquals(ctxCalls.some((c) => c.method === "stroke"), true); // selected segment drawn as axis
     }, overlay);

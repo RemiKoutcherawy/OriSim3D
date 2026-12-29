@@ -57,7 +57,7 @@ describe("Model", () => {
     });
     it("serialize / deserialize round-trips segment crease assignment", () => {
         const model = new Model().init(200, 200);
-        assertEquals(model.segments[0].assignment, 'U', 'default assignment is U');
+        assertEquals(model.segments[0].assignment, 'B', 'the borders are marked');
         model.segments[0].assignment = 'M';
         model.segments[1].assignment = 'V';
         const serialized = model.serialize();
@@ -65,7 +65,7 @@ describe("Model", () => {
         const restored = Model.deserialize(serialized);
         assertEquals(restored.segments[0].assignment, 'M');
         assertEquals(restored.segments[1].assignment, 'V');
-        assertEquals(restored.segments[2].assignment, 'U');
+        assertEquals(restored.segments[2].assignment, 'B');
     });
     it("snapshotPositions / restorePositions", () => {
         const model = new Model().init(200, 200);
@@ -697,17 +697,17 @@ describe("Model", () => {
         const d = new Point(0, 1, 0, 1, 0);
         const face1 = new Face([a, b, c, d]);
 
-        // Shares edge [b, c], outer edge lifted to +z (same side as face1's normal): Mountain
+        // Shares edge [b, c], outer edge lifted to +z (same side as face1's normal): Valley
         const bUp = new Point(2, 0, 2, 0, 1);
         const cUp = new Point(2, 1, 2, 1, 1);
-        const mountainFace = new Face([b, bUp, cUp, c]);
-        assertEquals(Model.signedDihedralAngle(face1, mountainFace, b, c), -45, 'lifted outer edge is a Mountain (negative)');
+        const valleyFace = new Face([b, bUp, cUp, c]);
+        assertEquals(Model.signedDihedralAngle(face1, valleyFace, b, c), 45, 'lifted outer edge is a Valley (positive)');
 
-        // Same neighbor but outer edge dipped to -z: Valley
+        // Same neighbor but outer edge dipped to -z: Mountain
         const bDown = new Point(2, 0, 2, 0, -1);
         const cDown = new Point(2, 1, 2, 1, -1);
-        const valleyFace = new Face([b, bDown, cDown, c]);
-        assertEquals(Model.signedDihedralAngle(face1, valleyFace, b, c), 45, 'dipped outer edge is a Valley (positive)');
+        const mountainFace = new Face([b, bDown, cDown, c]);
+        assertEquals(Model.signedDihedralAngle(face1, mountainFace, b, c), -45, 'dipped outer edge is a Mountain (negative)');
 
         // Coplanar (unfolded) neighbor: flat
         const bFlat = new Point(2, 0, 2, 0, 0);

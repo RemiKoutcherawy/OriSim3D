@@ -22,6 +22,8 @@ export class Command {
     tni = 1;
     // Rotation axes of the current animated line, frozen at its start (Segment -> {p1, p2})
     frozenAxes = new Map();
+    // Side taken by the creases during the current line (Segment -> 'M' or 'V'), see observeFolds()
+    folds = new Map();
     // Interpolator used in anim() to map tn (time normalized) to tni (time interpolated)
     interpolator = Interpolator.LinearInterpolator;
     // Animation
@@ -56,6 +58,7 @@ export class Command {
         this.tpi = 0;
         this.tni = 1;
         this.frozenAxes.clear();
+        this.folds.clear();
         this.model.state = State.run;
     }
     get first() {
@@ -183,6 +186,7 @@ export class Command {
         this.halt = false;
         this.tokenTodo.length = this.iToken;
         this.frozenAxes.clear();
+        this.folds.clear();
         this.path = null;
         this.tpi = 0;
         this.tni = 1;
@@ -323,6 +327,8 @@ export class Command {
             while (this.iToken < this.tokenTodo.length && this.peek() !== '\n') {
                 this.execute(this.iToken);
             }
+            // A few times are enough, the same ones whatever the frame rate
+            if (Math.floor(this.tni * 8) !== Math.floor(this.tpi * 8)) this.observeFolds();
             this.tpi = this.tni;
         }
         if (tn >= 1) {
@@ -360,7 +366,25 @@ export class Command {
         }
     }
 
+    // Remember on which side the creases are folding: once flat (180°), it can't be told anymore
+    observeFolds() {
+        for (const segment of this.model.segments) {
+            const angle = this.model.foldAngle(segment);
+            if (Math.abs(angle) > 10 && Math.abs(angle) < 170) this.folds.set(segment, angle < 0 ? 'M' : 'V');
+        }
+    }
+
+    // Mark the creases folded by the line mountain or valley. The ones that end up unfolded
+    // keep the mark they had.
+    markFolds() {
+        for (const [segment, assignment] of this.folds) {
+            if (segment.assignment !== 'B' && Math.abs(this.model.foldAngle(segment)) > 1) segment.assignment = assignment;
+        }
+        this.folds.clear();
+    }
+
     record(idxBefore, idxAfter, path = null) {
+        this.markFolds();
         const line = this.tokenTodo.slice(idxBefore, idxAfter).join(' ');
         if (line === '' || line === '\n') return;
         if (this.instructions[this.cursor] !== line) {
@@ -456,6 +480,11 @@ function turn(axis) {
     };
 }
 
+// The borders of the paper don't fold: they keep their own assignment
+function mark(assignment) {
+    return (cmd) => cmd.tokens('s').forEach((s) => { if (s.assignment !== 'B') s.assignment = assignment; });
+}
+
 function define(cmd) {
     cmd.model.init(cmd.num(200), cmd.num(200));
 }
@@ -474,7 +503,15 @@ function rotate(cmd) {
     const s = cmd.token('s');
     const angle = Number(cmd.next()) * cmd.dt;
     const axis = cmd.model.state === State.anim ? cmd.frozenAxes.get(s) : undefined;
-    cmd.model.rotate(axis ?? s, angle, cmd.tokens('p'));
+    const points = cmd.tokens('p');
+    if (cmd.model.state === State.anim) {
+        cmd.model.rotate(axis ?? s, angle, points);
+        return;
+    }
+    // In two halves, to see the side of the fold
+    cmd.model.rotate(s, angle / 2, points);
+    cmd.observeFolds();
+    cmd.model.rotate(s, angle / 2, points);
 }
 
 function move(cmd) {
@@ -575,9 +612,9 @@ on('check', (cmd) => {
 });
 on('o offset', (cmd) => cmd.model.offset(Number.parseFloat(cmd.next()) / 10, cmd.tokens('f')));
 on('order', order);
-on('mountain mv', (cmd) => cmd.tokens('s').forEach((s) => { s.assignment = 'M'; }));
-on('valley', (cmd) => cmd.tokens('s').forEach((s) => { s.assignment = 'V'; }));
-on('unassign', (cmd) => cmd.tokens('s').forEach((s) => { s.assignment = 'U'; }));
+on('mountain mv', mark('M'));
+on('valley', mark('V'));
+on('unassign', mark('U'));
 
 on('tx', turn('x'));
 on('ty', turn('y'));

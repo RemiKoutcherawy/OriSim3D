@@ -1,6 +1,10 @@
 import {Vector3} from './Vector3.js';
 import {Point} from './Point.js';
 
+// Line of each crease assignment, in screen pixels; any other crease is a thin solid line
+const STYLES = {B: {width: 2, dash: []}, V: {width: 1.5, dash: [9, 5]}, M: {width: 1.5, dash: [12, 4, 2, 4]}};
+const UNMARKED = {width: 0.75, dash: []};
+
 export class Segment {
 
     constructor(p1, p2, type) {
@@ -10,6 +14,21 @@ export class Segment {
         this.select = false;
         // FOLD crease assignment: M mountain, V valley, B boundary, F flat, U unassigned
         this.assignment = type || 'U';
+    }
+
+    // Stroke a crease from x1,y1 to x2,y2 with the line of its assignment, the same in both views.
+    // `unit` is the size of a screen pixel in the units of the context.
+    static stroke(context, segment, x1, y1, x2, y2, {color = 'black', width, unit = 1} = {}) {
+        const style = STYLES[segment.assignment] ?? UNMARKED;
+        context.strokeStyle = color;
+        context.lineWidth = (width ?? style.width) * unit;
+        context.lineCap = 'butt';
+        context.setLineDash(style.dash.map((length) => length * unit));
+        context.beginPath();
+        context.moveTo(x1, y1);
+        context.lineTo(x2, y2);
+        context.stroke();
+        context.setLineDash([]);
     }
 
     // 2d distance from Segment to Point

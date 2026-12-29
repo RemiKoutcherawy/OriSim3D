@@ -294,7 +294,7 @@ describe("ReadWrite", () => {
         const b = new Point(1, 0, 1, 0, 0);
         const c = new Point(1, 1, 1, 1, 0);
         const d = new Point(0, 1, 0, 1, 0);
-        // face2 shares crease [b, c], its outer edge lifted to +z: a Mountain fold
+        // face2 shares crease [b, c], its outer edge lifted to +z: a Valley fold
         const bUp = new Point(2, 0, 2, 0, 1);
         const cUp = new Point(2, 1, 2, 1, 1);
 
@@ -310,7 +310,7 @@ describe("ReadWrite", () => {
         const json = ReadWrite.toJSONFold(model);
         const fold = JSON.parse(json);
         const creaseIndex = model.segments.indexOf(crease);
-        assertEquals(fold.edges_assignment[creaseIndex], 'M', 'lifted outer edge infers a Mountain fold');
+        assertEquals(fold.edges_assignment[creaseIndex], 'V', 'lifted outer edge infers a Valley fold');
         assertEquals(fold.edges_assignment[0], 'B', 'single-face edges stay boundary');
     });
 
@@ -335,11 +335,10 @@ describe("ReadWrite", () => {
 
     it('buildSVG includes the current arrow and expands its bounds', () => {
         const model = setupModelWithCanvasCoords();
-        const arrow = {x1: -50, y1: -40, x2: 200, y2: 180, variant: 'unfold', color: '#123456'};
+        const arrow = {x1: -50, y1: -40, x2: 200, y2: 180, color: '#123456'};
         const {width, height, content} = ReadWrite.buildSVG(model, arrow);
-        assertEquals(content.includes('<path'), true);
         assertEquals(content.includes('#123456'), true);
-        assertEquals((content.match(/<polygon /g) ?? []).length >= 3, true);
+        assertEquals((content.match(/<path /g) ?? []).length, 1);
         assertEquals(width > 120 && height > 120, true);
     });
 
@@ -395,10 +394,23 @@ describe("ReadWrite", () => {
         const command = new Command(new Model());
         assertEquals(ReadWrite.loadText(command, text), 'cp');
         assertEquals(command.model.segments.length, 6);
+        assertEquals(command.anim(), true, 'the 3d view is refreshed');
+        // The front towards the viewer, whatever the order of the lines
+        for (const lines of [text, text.trim().split('\n').reverse().join('\n')]) {
+            const {faces} = ReadWrite.cpToModel(lines);
+            assertEquals(faces.map((face) => Model.normal(face)[2]), faces.map(() => 1));
+        }
 
         const auxiliary = ReadWrite.cpToModel('9 0 0 10 10\n');
         assertEquals(auxiliary.segments[0].assignment, 'F');
         assertEquals(ReadWrite.modelToCp(auxiliary).startsWith('4 '), true);
+    });
+
+    it('modelToCp rounds the floating point noise of the coordinates', () => {
+        const model = new Model().init(200, 200);
+        Object.assign(model.points[0], {xf: -200.0000000000001, yf: -1e-14});
+        Object.assign(model.points[1], {xf: 82.84271247461902, yf: 199.99999999999977});
+        assertEquals(ReadWrite.modelToCp(model).split('\n')[0], '1 -200.0 0.0 82.84271247 200.0');
     });
 
     it('modelToCp writes the borders and the folds of a model made here, without any mark', () => {

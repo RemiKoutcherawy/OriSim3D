@@ -835,4 +835,43 @@ describe('Command', () => {
         assertEquals(Math.round(p0.x), 200);
         assertEquals(Math.round(p0.y), -200);
     });
+
+    describe('mountain and valley set by folding', () => {
+        const run = (cmd: Command, text: string) => {
+            const clock = installClock();
+            try {
+                cmd.command(text);
+                for (let i = 0; i < 100; i++) { cmd.anim(); clock.now += 100; }
+            } finally {
+                clock.restore();
+            }
+        };
+        const folded = (line: string) => {
+            const cmd = new Command(new Model().init(200, 200));
+            run(cmd, 'by2d p0 p2');
+            run(cmd, line);
+            return cmd;
+        };
+
+        it('the side is kept once flat, animated or not', () => {
+            for (const time of ['', 't 1000 ']) {
+                const marks = [180, -180].map((angle) => folded(`${time}r s4 ${angle} p1`).model.segments[4].assignment);
+                assertEquals([...marks].sort(), ['M', 'V']);
+                // Same side as a fold at right angle, whose side can be seen
+                const half = folded(`${time}r s4 90 p1`).model;
+                assertEquals(marks[0], half.points[1].z > 0 ? 'V' : 'M');
+            }
+        });
+
+        it('the borders are never marked, unfolding keeps the mark, undo takes it back', () => {
+            const cmd = folded('t 1000 r s4 180 p1');
+            const mark = cmd.model.segments[4].assignment;
+            run(cmd, 'mountain s0 s1 s2 s3');
+            assertEquals(cmd.model.segments.slice(0, 4).map((s) => s.assignment), ['B', 'B', 'B', 'B']);
+            run(cmd, 't 1000 r s4 -180 p1');
+            assertEquals(cmd.model.segments[4].assignment, mark);
+            cmd.goTo(1);
+            assertEquals(cmd.model.segments[4].assignment, 'U');
+        });
+    });
 });

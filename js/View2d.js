@@ -1,4 +1,5 @@
 import {Model} from './Model.js';
+import {Segment} from './Segment.js';
 
 export class View2d {
 
@@ -73,12 +74,16 @@ export class View2d {
     drawPoints(points) {
         const context2d = this.canvas2d.getContext('2d');
         context2d.font = '18px serif';
+        // Small dots of constant size on screen, bigger when they hold a label
+        const unit = 1 / this.scale;
+        const radius = this.model.labels ? 8 : 3 * unit;
+        const hoverRadius = this.model.labels ? 12 : 8 * unit;
         points.forEach(p => {
             const xc = p.xf;
             const yc = -p.yf;
             context2d.beginPath();
-            context2d.arc(xc, yc, p.hover ? 12 : 8, 0, 2 * Math.PI);
-            context2d.fillStyle = p.select ? 'red' : p.hover ? 'blue' : 'skyblue';
+            context2d.arc(xc, yc, p.hover ? hoverRadius : p.select ? 2 * radius : radius, 0, 2 * Math.PI);
+            context2d.fillStyle = p.select ? 'red' : p.hover ? 'blue' : this.model.labels ? 'skyblue' : 'black';
             context2d.fill();
 
             // label
@@ -93,20 +98,16 @@ export class View2d {
     drawSegments(segments) {
         const context2d = this.canvas2d.getContext('2d');
         context2d.font = '18px serif';
-        context2d.lineWidth = 4;
-
         segments.forEach(s => {
             const [xf1, yf1, xf2, yf2] = [s.p1.xf, -s.p1.yf, s.p2.xf, -s.p2.yf];
             const [xc, yc] = [(xf1 + xf2) / 2, (yf1 + yf2) / 2];
 
-            context2d.lineWidth = s.hover ? 6 : 3;
-            context2d.setLineDash(s.assignment === 'V' ? [12, 6] : s.assignment === 'M' ? [8, 4, 2, 4] : []);
-            context2d.beginPath();
-            context2d.moveTo(xf1, yf1);
-            context2d.lineTo(xf2, yf2);
-            context2d.strokeStyle = s.select ? 'red' : s.hover ? 'blue' : 'skyblue';
-            context2d.stroke();
-            context2d.setLineDash([]);
+            // Thin and black, unless selected or hovered
+            Segment.stroke(context2d, s, xf1, yf1, xf2, yf2, {
+                color: s.select ? 'red' : s.hover ? 'blue' : 'black',
+                width: s.hover ? 6 : s.select ? 4 : undefined,
+                unit: 1 / this.scale,
+            });
             // Direction, index and angle only with the labels
             if (!this.model.labels) return;
             // Add an arrow on p2

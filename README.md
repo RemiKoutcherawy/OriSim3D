@@ -17,8 +17,8 @@
 * Voir un pliage par cliquer-glisser une face, avec un pli sélectionné
 * Réordonner les faces superposées : Alt + clic pour choisir la couche, Alt + glisser vertical (haut = avant, bas = arrière)
 * Visualisation 3D en temps réel
-* Flèches courbes avec pointes triangulaires à l’écran et dans l’export SVG, dans un style
-  simplifié inspiré d’Ori Studio ; variantes vallée, montagne et pli-dépli dans le module partagé
+* Flèches à pointe triangulaire, courbes pour les pliages (écran et export SVG), droites pour le
+  tracé des plis, dans un style simplifié inspiré d’Ori Studio ; variantes vallée et montagne dans le module partagé
 * Export des diagrammes avec une flèche par pli, dessinée comme dans un livre sur l’étape qui précède
 * Import et export de patrons à plat au format `.cp`, compatible avec les fichiers Ori Studio /
   Oriedita de référence
@@ -54,10 +54,9 @@ Garder le livre à côté de l'écran. Une étape du livre correspond en génér
 2. **Choisir l'axe.** Cliquer sur le pli : il devient rouge.
 3. **Plier.** Glisser vers l'axe une face qui le borde. Tout le papier relié à cette face, d'un
    côté de l'axe, se colore puis tourne avec elle. Il n'y a rien à sélectionner.
-4. **Régler l'angle.** Il s'aimante à 45°, 90°, 135° et 180°. Pour un angle au degré près, appuyer
-   sur Maj une fois le glisser commencé, ou activer le bouton **Angle libre**.
-5. **Marquer montagne ou vallée.** Survoler un pli et taper `m` ou `v`, ou cliquer sur le pli puis
-   sur les boutons **M** ou **V**. Recommencer, ou utiliser **Effacer**, retire la marque.
+5. **Lire montagne ou vallée.** Le pliage marque lui-même les plis : tirets pour une vallée,
+   tiret-point pour une montagne, trait plein pour les bords, plein et fin pour un pli pas encore plié.
+   Pour corriger, survoler un pli et taper `m` ou `v` ; recommencer retire la marque.
 6. **Revenir en arrière.** Ctrl+Z, les boutons ou le curseur des étapes.
 7. **Exporter.** Menu Fichier, puis Exporter. « Exporter instruction » garde le modèle complet.
 
