@@ -251,6 +251,22 @@ describe("View3d", () => {
     }, overlay);
   });
 
+  it("render() hides the creases when model.lines is off, but keeps the fold axis", () => {
+    const { ctx, calls } = createMockContext2d();
+    const overlay = createMockOverlay(ctx);
+    withStubbedDom(() => {
+      const model = new Model().init(200, 200);
+      const { gl } = createMockGL();
+      const view3d = new View3d(model, createMockCanvas3d(gl));
+      model.segments[0].select = true;
+      model.lines = false;
+      calls.length = 0;
+      view3d.render();
+      const strokes = calls.filter((c) => c.method === "stroke").map((c) => c.strokeStyle);
+      assertEquals(strokes, ["red"]);
+    }, overlay);
+  });
+
   it("drawPoints() colors a selected point red and a hovered point blue", () => {
     const { ctx, calls } = createMockContext2d();
     const overlay = createMockOverlay(ctx);

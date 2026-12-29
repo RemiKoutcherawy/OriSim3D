@@ -77,4 +77,5 @@ Garder le livre à côté de l'écran. Une étape du livre correspond en génér
 * Dans la vue 2D, la molette ou deux doigts zooment ; glisser hors du papier, ou avec le bouton
   droit, déplace la vue ; un double-clic hors du papier la recadre.
 * Édition > Labels affiche les numéros des points, plis et faces, utiles pour la console.
+* Édition > Lignes 3D affiche ou masque les traits dessinés sur le modèle 3D. La sélection et le survol restent visibles.
 * Le menu « Plis de base » propose des bases prêtes à l'emploi.
