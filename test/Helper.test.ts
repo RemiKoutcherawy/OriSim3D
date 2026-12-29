@@ -438,10 +438,10 @@ describe("Helper Tests", () => {
     // Points/segments untouched by the face-stack toggle
     model.points[0].select = true;
     model.segments[0].select = true;
-    helper.toggleFaceStack(stack);
+    helper.toggleStack(stack);
     assertEquals(f0.select, true);
     assertEquals(f1.select, true);
-    helper.toggleFaceStack(stack);
+    helper.toggleStack(stack);
     assertEquals(f0.select, false);
     assertEquals(f1.select, false);
     assertEquals(model.points[0].select, true);

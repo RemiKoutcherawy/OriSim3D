@@ -217,18 +217,10 @@ export class Helper {
         this.moving = !!(this.downPoint?.select && this.currentCanvas === '3d');
     }
 
-    /** Select all stacked points, or deselect all if every one is already selected. */
-    togglePointStack(points) {
-        if (!points.length) return;
-        const allOn = points.every(p => p.select);
-        points.forEach(p => { p.select = !allOn; });
-    }
-
-    /** Select all stacked faces, or deselect all if every one is already selected. */
-    toggleFaceStack(faces) {
-        if (!faces.length) return;
-        const allOn = faces.every(f => f.select);
-        faces.forEach(f => { f.select = !allOn; });
+    /** Select all stacked points or faces, or deselect all if every one is already selected. */
+    toggleStack(stack) {
+        const allOn = stack.every(o => o.select);
+        stack.forEach(o => { o.select = !allOn; });
     }
 
     /** Arm/disarm a segment as the sole fold axis — never a stack, only one axis at a time. */
@@ -342,7 +334,7 @@ export class Helper {
             }
             this.touchTime = Date.now();
             this.lastClickPoints = [...this.downPoints];
-            this.togglePointStack(this.downPoints);
+            this.toggleStack(this.downPoints);
             return;
         }
 
@@ -429,7 +421,7 @@ export class Helper {
     fromFaceClick() {
         const samePile = this.downFace && this.upFaces.includes(this.downFace);
         if (samePile) {
-            this.toggleFaceStack(this.upFaces.length ? this.upFaces : this.downFaces);
+            this.toggleStack(this.upFaces.length ? this.upFaces : this.downFaces);
         } else if (this.upFace) {
             // Different face: select Up front only; keep points/segments
             this.upFace.select = true;
