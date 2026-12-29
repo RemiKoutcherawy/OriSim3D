@@ -7,7 +7,7 @@ livres**, de la manière la plus rapide et ergonomique possible. Le livre papier
 de l'écran : **aucun calque image ou scan dans l'application**.
 
 Privilégier la simplicité : petits lots incrémentaux, chacun livrable en PR avec tests, sans
-nouveau format maître, sans framework et sans solveur physique.
+nouveau format de fichier, sans framework et sans solveur physique.
 
 Workflow cible :
 
@@ -70,7 +70,7 @@ depuis `master` après fusion du lot précédent — pas de PR empilées.
 - **Templates de bases** dans `templates/`, mais leur menu est commenté dans `index.html`.
 - **Assignation M/V** en commandes (`mountain`/`valley`), avec pointillés en vue 2D.
 
-## Les manques restants
+## Les manques à traiter
 
 1. **Côté mobile manuel** (`Helper.rotatePointIds`, lot 1) : une étape de livre devrait être
    « une ligne + un côté + un angle », pas une sélection de toutes les faces.
