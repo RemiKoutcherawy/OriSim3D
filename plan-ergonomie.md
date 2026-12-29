@@ -7,13 +7,29 @@ livres**, de la manière la plus rapide et ergonomique possible. Le livre papier
 de l'écran : **aucun calque image ou scan dans l'application**.
 
 Privilégier la simplicité : petits lots incrémentaux, chacun livrable en PR avec tests, sans
-nouveau format de fichier, sans framework et sans solveur physique.
+nouveau format maître, sans framework et sans solveur physique.
 
 Workflow cible :
 
 > **Livre papier à côté** → tracer les plis → cliquer l'axe et glisser la face → angle exact
 > et M/V au clavier → régler la superposition des faces à la souris → exporter en `.cp` ou
 > en SVG avec des flèches lisibles, dans un style inspiré d'Ori Studio.
+
+## État d’avancement
+
+| Lot | État | Livraison |
+|---|---|---|
+| 1 — Sélection automatique du côté mobile | À faire | — |
+| 2 — Angles exacts, raccourcis M/V et vue 2D épurée | À faire | — |
+| 3 — Superposition des faces à la souris | Implémenté, en revue | [PR draft #39](https://github.com/RemiKoutcherawy/OriSim3D/pull/39) |
+| 4 — Flèches inspirées d’Ori Studio | Implémenté | PR courante, créée depuis `master` |
+| 5 — Import/export `.cp` | Implémenté | PR courante, réunie avec le lot 4 |
+| 6 — Bases, confort 2D et guide utilisateur | À faire | — |
+
+Le plan initial et son périmètre ont été approuvés dans la
+[PR #38](https://github.com/RemiKoutcherawy/OriSim3D/pull/38), désormais fusionnée. Les lots 4
+et 5 sont réunis dans cette nouvelle PR depuis `master` ; le lot 3 reste suivi séparément dans
+la PR #39.
 
 ---
 
@@ -46,24 +62,26 @@ depuis `master` après fusion du lot précédent — pas de PR empilées.
   `order`/`offset` existent en console et `pickFaces3d()` sait déjà trouver les faces
   superposées et les trier en profondeur.
 - **Persistance** (`js/ReadWrite.js`) : script texte natif et JSON FOLD en import/export,
-  exports SVG et diagrammes SVG par étape. **Le `.cp` n'est pas encore géré.**
-- **Flèches actuelles** (`js/Helper.js`, `js/View2d.js`) : flèches droites utilitaires pour
-  les previews et les segments ; pas encore de langage graphique de pliage proche d'Ori Studio.
+  import/export `.cp` du patron à plat, exports SVG et diagrammes SVG par étape. Le `.cp`
+  ne conserve ni 3D, ni calques, ni timeline, ni flèches.
+- **Flèches** (`js/Arrow.js`, `js/Helper.js`, `js/ReadWrite.js`) : générateur partagé de
+  courbes et pointes triangulaires pour l’écran et le SVG, avec variantes vallée, montagne
+  et pli-dépli. La flèche du geste de pliage courant est enregistrée pour l’export SVG.
 - **Templates de bases** dans `templates/`, mais leur menu est commenté dans `index.html`.
 - **Assignation M/V** en commandes (`mountain`/`valley`), avec pointillés en vue 2D.
 
-## Les manques à traiter
+## Les manques restants
 
-1. **Côté mobile manuel** (`Helper.rotatePointIds`) : une étape de livre devrait être
+1. **Côté mobile manuel** (`Helper.rotatePointIds`, lot 1) : une étape de livre devrait être
    « une ligne + un côté + un angle », pas une sélection de toutes les faces.
-2. **Angle et assignation peu directs** : angle seulement au glisser (`rotationLabel`),
+2. **Angle et assignation peu directs** (lot 2) : angle seulement au glisser (`rotationLabel`),
    clavier limité à undo/redo, labels 2D toujours visibles.
-3. **Superposition uniquement en console** : `order`/`offset` fonctionnent, mais la souris
-   ne permet pas encore de réordonner une pile de faces.
-4. **Pas d'import/export `.cp`** compatible Ori Studio dans `ReadWrite.js`.
-5. **Flèches utilitaires** : les previews et les exports SVG n'ont pas encore le style
-   courbe, lisible et homogène inspiré d'Ori Studio.
-6. **Finitions** : menu des bases commenté, navigation 2D et guide utilisateur à compléter.
+3. **Finitions** (lot 6) : menu des bases commenté, navigation 2D et guide utilisateur à
+   compléter.
+
+La superposition à la souris (lot 3) est implémentée dans la PR #39. Les flèches et l’interopérabilité
+`.cp` (lots 4 et 5) sont implémentées dans la PR courante ; leur validation visuelle et leur ouverture
+dans Ori Studio restent à faire par l’utilisateur.
 
 ## Principes directeurs
 
@@ -128,8 +146,8 @@ depuis `master` après fusion du lot précédent — pas de PR empilées.
   restent attachées au papier et à l'axe concerné.
 - Créer un petit module géométrique partagé, par exemple `js/Arrow.js`, utilisé à la fois
   par la preview de `Helper.js` et par l'export SVG de `ReadWrite.js`.
-- Première version : flèche de pliage courante à l'écran et dans le SVG ; variante pli-dépli
-  dans un incrément suivant si le besoin est confirmé.
+- Première version : flèche de pliage courante à l'écran et dans le SVG ; le module partagé
+  propose aussi la variante pli-dépli, sans geste dédié dans cette PR.
 - **Hors périmètre initial** : callouts, close-ups, fenêtres X-ray, divisions égales et mise
   en page complète de livre.
 - **Livrable agent** : générateur de courbes/pointes, intégration écran + SVG, tests de
@@ -176,9 +194,9 @@ depuis `master` après fusion du lot précédent — pas de PR empilées.
 | 5 | Interop `.cp` | Échange de patrons à plat avec Ori Studio, basé sur des exemples publics |
 | 6 | Finitions | Bases accessibles et guide complet |
 
-Le Lot 3 passe en premier à ta demande. Les lots 4 et 5 restent indépendants et peuvent être
-intervertis ensuite. Chaque lot fait l'objet d'une PR autonome avec tests ; je peux les prendre
-en charge successivement sur ta demande.
+Le Lot 3 a été traité en premier à ta demande et suit son propre cycle de revue dans la PR #39.
+Les lots 4 et 5 sont exceptionnellement réunis dans la PR courante, également à ta demande. Les
+lots 1, 2 et 6 restent à implémenter ; chaque prochain lot fera l'objet d'une PR autonome avec tests.
 
 ## Hors scope volontaire
 
@@ -200,7 +218,7 @@ en charge successivement sur ta demande.
 
 ## Prochaine action proposée
 
-L'implémentation commence par le **Lot 3** : Alt + clic pour choisir la couche, Alt + glisser
-vertical pour la réordonner, commande `order` existante pour l'historique, tests Deno et PR
-dédiée. Les flèches seront traitées ensemble à l'écran et dans le SVG ; l'interop `.cp`
-utilisera des exemples publics Ori Studio / Oriedita comme références.
+Valider les lots 4 et 5 : vérifier visuellement les flèches sur deux ou trois étapes du livre,
+ouvrir dans Ori Studio un `.cp` exporté par OriSim3D et réimporter dans OriSim3D un petit `.cp`
+produit par Ori Studio. Relire parallèlement le lot 3 dans la PR #39. Pour la suite du développement,
+choisir parmi les lots 1, 2 et 6, qui restent à faire.

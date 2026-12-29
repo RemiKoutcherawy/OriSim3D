@@ -3,6 +3,7 @@ import {Point} from "./Point.js";
 import {Segment} from "./Segment.js";
 import {Model} from "./Model.js";
 import {Face} from "./Face.js";
+import {Arrow} from "./Arrow.js";
 
 // JSON.parse reviver for FOLD files: `this` is the object node currently being
 // revived, so `is3d` set while visiting 'frame_attributes' is still readable
@@ -22,13 +23,117 @@ function reviverFold(key, value) {
     }
 }
 
+// Line types of the .cp format; any other crease is an auxiliary line, type 4
+const CP_ASSIGNMENTS = {1: 'B', 2: 'M', 3: 'V'};
+const CP_TYPES = {B: 1, M: 2, V: 3, F: 4};
+
+// The mark when there is one. Otherwise an edge with a single face is a border, and a fold
+// in progress gives its side. Once flat (180°) the points are snapped to z = 0 and the side is
+// lost: the crease stays auxiliary unless it was marked.
+// A valley turns the front faces towards each other, as in the FOLD specification:
+// signedDihedralAngle() is negative there.
+function cpType(model, segment) {
+    const type = CP_TYPES[segment.assignment];
+    if (type) return type;
+    const faces = Model.incidentFaces(model, segment);
+    if (faces.length === 1) return CP_TYPES.B;
+    if (faces.length !== 2) return 4;
+    const angle = Model.signedDihedralAngle(faces[0], faces[1], segment.p1, segment.p2);
+    if (Math.abs(angle) < 1 || Math.abs(angle) > 179) return 4;
+    return angle < 0 ? CP_TYPES.V : CP_TYPES.M;
+}
+
+function parseCpLine(line) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) return null;
+    const tokens = trimmed.split(/\s+/);
+    if (tokens.length < 5) return null;
+    const type = Number(tokens[0]);
+    const coordinates = tokens.slice(1, 5).map(Number);
+    if (!Number.isInteger(type) || coordinates.some((value) => !Number.isFinite(value))) return null;
+    const [x1, y1, x2, y2] = coordinates;
+    return {type, x1, y1, x2, y2};
+}
+
+function cpNumber(value) {
+    const normalized = Object.is(value, -0) ? 0 : value;
+    return Number.isInteger(normalized) ? normalized.toFixed(1) : String(normalized);
+}
+
+function cpSplitEndpoints(model, segment) {
+    const dx = segment.p2.xf - segment.p1.xf;
+    const dy = segment.p2.yf - segment.p1.yf;
+    const length = Math.hypot(dx, dy);
+    if (!length) return [segment.p1, segment.p2];
+    const ux = dx / length;
+    const uy = dy / length;
+    const creases = model.segments.filter((candidate) => candidate.assignment !== 'B');
+    const group = [segment];
+    const used = new Set([segment]);
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (const candidate of creases) {
+            if (used.has(candidate)) continue;
+            const cdx = candidate.p2.xf - candidate.p1.xf;
+            const cdy = candidate.p2.yf - candidate.p1.yf;
+            const candidateLength = Math.hypot(cdx, cdy);
+            if (!candidateLength) continue;
+            const cross = Math.abs(dx * cdy - dy * cdx) / (length * candidateLength);
+            const distance = Math.abs(dx * (candidate.p1.yf - segment.p1.yf)
+                - dy * (candidate.p1.xf - segment.p1.xf)) / length;
+            if (cross > 1e-6 || distance > 1e-6) continue;
+            const connected = group.some((member) => [member.p1, member.p2].includes(candidate.p1)
+                || [member.p1, member.p2].includes(candidate.p2));
+            if (!connected) continue;
+            used.add(candidate);
+            group.push(candidate);
+            changed = true;
+        }
+    }
+    const start = {point: segment.p1, t: 0};
+    const projected = group.flatMap((member) => [member.p1, member.p2]).map((point) => ({
+        point,
+        t: ux * (point.xf - segment.p1.xf) + uy * (point.yf - segment.p1.yf),
+    }));
+    const first = projected.reduce((a, b) => a.t < b.t ? a : b, start);
+    const last = projected.reduce((a, b) => a.t > b.t ? a : b, start);
+    return [first.point, last.point];
+}
+
+function cpSegmentRatio(point, a, b) {
+    const dx = b.xf - a.xf;
+    const dy = b.yf - a.yf;
+    const length2 = dx * dx + dy * dy;
+    if (!length2) return null;
+    const t = ((point.xf - a.xf) * dx + (point.yf - a.yf) * dy) / length2;
+    if (t <= 1e-9 || t >= 1 - 1e-9) return null;
+    const distance = Math.abs(dx * (point.yf - a.yf) - dy * (point.xf - a.xf)) / Math.sqrt(length2);
+    return distance <= 1e-6 ? t : null;
+}
+
+function expandCpFace(model, face) {
+    const expanded = [];
+    for (let i = 0; i < face.points.length; i++) {
+        const a = face.points[i];
+        const b = face.points[(i + 1) % face.points.length];
+        expanded.push(a);
+        const intermediates = model.points.flatMap((point) => {
+            const t = cpSegmentRatio(point, a, b);
+            return t === null ? [] : [{point, t}];
+        }).sort((a, b) => a.t - b.t);
+        for (const entry of intermediates) expanded.push(entry.point);
+    }
+    face.points = expanded.filter((point, i) => i === 0 || point !== expanded[i - 1]);
+}
+
 export class ReadWrite {
 
     static chooseFile() {
         return new Promise((resolve) => {
             const input = document.createElement('input');
             input.type = 'file';
-            input.accept = '.txt,text/plain';
+            input.accept = '.txt,.fold,.cp,text/plain,application/json';
             input.onchange = (e) => {
                 resolve(/** @type {HTMLInputElement} */ (e.target).files?.[0] || null);
             };
@@ -38,26 +143,40 @@ export class ReadWrite {
         });
     }
 
-    // Load a command script or a FOLD JSON into an existing Command
+    static loadModel(command, loaded, format) {
+        const keep = {
+            labels: command.model.labels,
+            textures: command.model.textures,
+            lines: command.model.lines,
+            snap: command.model.snap,
+        };
+        Object.assign(command.model, loaded, keep);
+        command.reset();
+        ReadWrite.syncCommandArea(command, '');
+        return format;
+    }
+
+    static isCpText(text) {
+        const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter((line) => line && !line.startsWith('#') && !line.startsWith('//'));
+        return lines.length > 0 && /^\d+\s/.test(lines[0]) && lines.some((line) => parseCpLine(line));
+    }
+
     static loadText(command, text) {
         const trimmed = String(text ?? '').replace(/^\uFEFF/, '').trim();
         if (!trimmed) return 'empty';
+        let fold = null;
         if (trimmed.startsWith('{')) {
             try {
-                const loaded = ReadWrite.jsonFoldToModel(trimmed);
-                const keep = {
-                    labels: command.model.labels,
-                    textures: command.model.textures,
-                    lines: command.model.lines,
-                    snap: command.model.snap,
-                };
-                Object.assign(command.model, loaded, keep);
-                command.reset();
-                ReadWrite.syncCommandArea(command, '');
-                return 'fold';
+                fold = ReadWrite.jsonFoldToModel(trimmed);
             } catch {
-                // Fall through and treat as a command script
+                fold = null;
             }
+        }
+        if (fold) return ReadWrite.loadModel(command, fold, 'fold');
+        if (ReadWrite.isCpText(trimmed)) {
+            return ReadWrite.loadModel(command, ReadWrite.cpToModel(trimmed), 'cp');
         }
         command.reset();
         const area = command.commandArea;
@@ -66,6 +185,70 @@ export class ReadWrite {
         command.commandArea = area;
         ReadWrite.syncCommandArea(command, trimmed);
         return 'script';
+    }
+
+    static cpToModel(text) {
+        const model = new Model();
+        const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).map(parseCpLine).filter(Boolean);
+        if (!lines.length) return model;
+        const xs = lines.flatMap((line) => [line.x1, line.x2]);
+        const ys = lines.flatMap((line) => [line.y1, line.y2]);
+        const min = (values) => values.reduce((a, b) => Math.min(a, b), Infinity);
+        const max = (values) => values.reduce((a, b) => Math.max(a, b), -Infinity);
+        const xMin = min(xs), yMin = min(ys);
+        const ratio = Math.max(max(xs) - xMin, max(ys) - yMin) / 400 || 1;
+        // Scaled first, so that addPoint() merges ends that differ only by rounding noise
+        // with the same tolerance whatever the size of the file
+        const point = (x, y) => {
+            const xf = (x - xMin) / ratio - 200, yf = (y - yMin) / ratio - 200;
+            return model.addPoint(xf, yf, xf, yf, 0);
+        };
+        for (const line of lines) {
+            const p1 = point(line.x1, line.y1);
+            const p2 = point(line.x2, line.y2);
+            if (p1 === p2) continue;
+            model.addSegment(p1, p2).assignment = CP_ASSIGNMENTS[line.type] ?? 'F';
+        }
+        ReadWrite.rebuildCpFaces(model);
+        return model;
+    }
+
+    static rebuildCpFaces(model) {
+        const addFace = model.addFace;
+        model.addFace = (points) => {
+            const existing = model.getFace(points);
+            if (existing) return existing;
+            const face = new Face(points);
+            model.faces.push(face);
+            return face;
+        };
+        try {
+            const boundary = model.segments.filter((segment) => segment.assignment === 'B');
+            if (boundary.length >= 3) {
+                const first = boundary[0];
+                const loop = [first.p1, first.p2];
+                const used = new Set([first]);
+                let current = first.p2;
+                while (used.size < boundary.length && current !== loop[0]) {
+                    const next = boundary.find((segment) => !used.has(segment)
+                        && (segment.p1 === current || segment.p2 === current));
+                    if (!next) break;
+                    used.add(next);
+                    current = next.p1 === current ? next.p2 : next.p1;
+                    if (current !== loop[0]) loop.push(current);
+                }
+                if (current === loop[0] && used.size === boundary.length && loop.length >= 3) {
+                    model.addFace(loop);
+                }
+            }
+            for (const segment of model.segments.filter((candidate) => candidate.assignment !== 'B')) {
+                const [start, end] = cpSplitEndpoints(model, segment);
+                model.splitAllFacesBySegment2d(start, end);
+            }
+        } finally {
+            model.addFace = addFace;
+        }
+        for (const face of model.faces) expandCpFace(model, face);
     }
 
     // Push loaded text into the command area: a textarea (tests / old console)
@@ -101,6 +284,20 @@ export class ReadWrite {
         if (!filename.endsWith('.fold')) filename = `${filename}.fold`;
         await ReadWrite.saveTextFile(json, filename, 'application/json');
         return json;
+    }
+
+    static modelToCp(model) {
+        const lines = model.segments.map((segment) => {
+            return `${cpType(model, segment)} ${cpNumber(segment.p1.xf)} ${cpNumber(segment.p1.yf)} ${cpNumber(segment.p2.xf)} ${cpNumber(segment.p2.yf)}`;
+        });
+        return lines.length ? `${lines.join('\n')}\n` : '';
+    }
+
+    static async writeCp(model, filename = 'OriSim3d.cp') {
+        const text = ReadWrite.modelToCp(model);
+        if (!filename.endsWith('.cp')) filename = `${filename}.cp`;
+        await ReadWrite.saveTextFile(text, filename, 'text/plain');
+        return text;
     }
 
     // Save text content to disk: a real file under Deno, or a browser download otherwise.
@@ -151,7 +348,8 @@ export class ReadWrite {
     /**
      * @param {import('./Model.js').Model} model
      */
-    static buildSVG(model) {
+    static buildSVG(model, ...args) {
+        const arrows = [args[0] ?? []].flat();
         let xMin = Infinity, yMin = Infinity, xMax = -Infinity, yMax = -Infinity;
         for (const p of model.points) {
             if (p.xCanvas == null || p.yCanvas == null) continue;
@@ -159,6 +357,14 @@ export class ReadWrite {
             yMin = Math.min(yMin, p.yCanvas);
             xMax = Math.max(xMax, p.xCanvas);
             yMax = Math.max(yMax, p.yCanvas);
+        }
+        for (const arrow of arrows) {
+            const arrowBounds = Arrow.bounds(arrow.x1, arrow.y1, arrow.x2, arrow.y2, arrow);
+            if (!arrowBounds) continue;
+            xMin = Math.min(xMin, arrowBounds.xMin);
+            yMin = Math.min(yMin, arrowBounds.yMin);
+            xMax = Math.max(xMax, arrowBounds.xMax);
+            yMax = Math.max(yMax, arrowBounds.yMax);
         }
         if (!Number.isFinite(xMin)) {
             throw new Error('buildSVG: no projected canvas coordinates (set xCanvas/yCanvas first)');
@@ -184,7 +390,15 @@ export class ReadWrite {
             const y2 = (s.p2.yCanvas - yMin + pad).toFixed(2);
             return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
         }).filter(Boolean).join('\n  ');
-        return {width, height, content: `${polygons}\n  ${lines}`};
+        const arrowContent = arrows.map((arrow) => Arrow.svg(
+            arrow.x1 - xMin + pad,
+            arrow.y1 - yMin + pad,
+            arrow.x2 - xMin + pad,
+            arrow.y2 - yMin + pad,
+            arrow,
+        )).filter(Boolean).join('\n  ');
+        const content = `${polygons}\n  ${lines}${arrowContent ? `\n  ${arrowContent}` : ''}`;
+        return {width, height, content};
     }
 
     // Export current 3D view as SVG (projected xCanvas, yCanvas faces and edges)
@@ -192,8 +406,8 @@ export class ReadWrite {
      * @param {import('./Model.js').Model} model
      * @param {string} [filename]
      */
-    static async writeSVG(model, filename = 'OriSim3d.svg') {
-        const {width, height, content} = ReadWrite.buildSVG(model);
+    static async writeSVG(model, filename = 'OriSim3d.svg', ...args) {
+        const {width, height, content} = ReadWrite.buildSVG(model, args[0]);
         const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width.toFixed(2)}" height="${height.toFixed(2)}" viewBox="0 0 ${width.toFixed(2)} ${height.toFixed(2)}" fill="none" stroke="#111" stroke-width="1">
   ${content}
@@ -216,13 +430,25 @@ export class ReadWrite {
     // Lay out a sequence of Model snapshots as a grid of 3D-view SVG cells, one cell per step:
     // reuses buildSVG (the same renderer as writeSVG) so both stay in sync, including the
     // same front/back blue/yellow face tinting.
-    static diagramsToSVG(models, {cols = 4, cellSize = 220, pad = 12} = {}) {
+    // folds[i] lists the 3d folds to draw as arrows on models[i], see Command.nextFolds().
+    /**
+     * @param {import('./Model.js').Model[]} models
+     * @param {{cols?: number, cellSize?: number, pad?: number, folds?: object[][]}} [options]
+     */
+    static diagramsToSVG(models, {cols = 4, cellSize = 220, pad = 12, folds = []} = {}) {
         const rows = Math.max(1, Math.ceil(models.length / cols));
         const width = cols * cellSize;
         const height = rows * cellSize;
         const cells = models.map((model, i) => {
             ReadWrite.projectOrtho(model);
-            const {width: w, height: h, content} = ReadWrite.buildSVG(model);
+            // Arrows keep the same size on the page whatever the scale of the cell
+            const {xMin, yMin, xMax, yMax} = model.get3DBounds();
+            const unit = Math.max(xMax - xMin, yMax - yMin, 1) / (cellSize - 2 * pad);
+            const arrows = (folds[i] ?? []).map((fold) => Arrow.project(fold, (p) => ({x: p.x, y: -p.y, z: p.z}),
+                {width: 1.5 * unit, headLength: 12 * unit, headWidth: 9 * unit}))
+                // Seen edge-on, a small move would only leave an arrow head
+                .filter((a) => Math.hypot(a.x2 - a.x1, a.y2 - a.y1) > a.headLength);
+            const {width: w, height: h, content} = ReadWrite.buildSVG(model, arrows);
             const scale = (cellSize - 2 * pad) / Math.max(w, h);
             const col = i % cols, row = Math.floor(i / cols);
             const ox = col * cellSize + (cellSize - w * scale) / 2;
@@ -239,8 +465,8 @@ export class ReadWrite {
 
     // Export a sequence of Model snapshots (one per folding instruction) as a single SVG:
     // one 3D-view diagram per step, the same rendering writeSVG uses for the live view.
-    static async writeDiagrams(models, filename = 'OriSim3d-diagrams.svg') {
-        const svg = ReadWrite.diagramsToSVG(models);
+    static async writeDiagrams(models, filename = 'OriSim3d-diagrams.svg', folds = []) {
+        const svg = ReadWrite.diagramsToSVG(models, {folds});
         if (!filename.endsWith('.svg')) filename = `${filename}.svg`;
         await ReadWrite.saveTextFile(svg, filename, 'image/svg+xml');
         return svg;

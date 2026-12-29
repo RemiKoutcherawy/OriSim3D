@@ -186,6 +186,38 @@ describe("ReadWrite", () => {
         assertEquals(svg.includes('hsl('), false, 'does not fall back to the arbitrary rainbow HSL colors');
     });
 
+    it('diagrams show each fold as an arrow on the step before it', () => {
+        const cmd = new Command(new Model().init(200, 200));
+        const run = (text: string) => { cmd.command(text); while (cmd.busy) cmd.anim(); };
+        run('d 200 200');
+        run('c2d p0 p1');
+        run('r s6 180 p1 p2');
+        // Middle of the right edge, over the center crease, to the left edge
+        const [{from, over, to}] = cmd.foldArrows();
+        const round = (p: {x: number, y: number, z: number}) => [p.x, p.y, Math.abs(p.z)].map((v) => Math.round(v) + 0);
+        assertEquals([from, over, to].map(round), [[200, 0, 0], [0, 0, 200], [-200, 0, 0]]);
+        assertEquals(cmd.nextFolds().map((f) => f.length), [0, 1, 0]);
+        const svg = ReadWrite.diagramsToSVG(cmd.steps(), {folds: cmd.nextFolds()});
+        assertEquals((svg.match(/<path /g) ?? []).length, 1);
+        // The arrow follows the history, it does not outlive an undo
+        cmd.command('undo');
+        assertEquals(cmd.foldArrows(), []);
+        assertEquals(cmd.nextFolds().flat(), []);
+    });
+
+    it('foldArrows() chains the rotations of one animated line', () => {
+        const cmd = new Command(new Model().init(200, 200));
+        const run = (text: string) => { cmd.command(text); while (cmd.busy) cmd.anim(); };
+        run('d 200 200');
+        run('c2d p0 p1');
+        run('t 1 r s6 45 p1 p2 r s6 45 p1 p2');
+        const [first, second, ...more] = cmd.foldArrows();
+        assertEquals(more, []);
+        const xz = (p: {x: number, z: number}) => [Math.round(p.x) + 0, Math.round(Math.abs(p.z))];
+        assertEquals([first.from, first.to].map(xz), [[200, 0], [141, 141]]);
+        assertEquals([second.from, second.to].map(xz), [[141, 141], [0, 200]]);
+    });
+
     it('writeDiagrams writes the instruction sheet to disk', async () => {
         const steps = [new Model().init(200, 200), new Model().init(150, 150)];
         const filename = 'test/test-diagrams.svg';
@@ -299,5 +331,93 @@ describe("ReadWrite", () => {
         assertEquals(counts.V > 0, true, 'has valley creases');
         assertEquals(counts.B > 0, true, 'has boundary edges');
         assertEquals(counts.U, 0, 'every edge in the file got a real assignment');
+    });
+
+    it('buildSVG includes the current arrow and expands its bounds', () => {
+        const model = setupModelWithCanvasCoords();
+        const arrow = {x1: -50, y1: -40, x2: 200, y2: 180, variant: 'unfold', color: '#123456'};
+        const {width, height, content} = ReadWrite.buildSVG(model, arrow);
+        assertEquals(content.includes('<path'), true);
+        assertEquals(content.includes('#123456'), true);
+        assertEquals((content.match(/<polygon /g) ?? []).length >= 3, true);
+        assertEquals(width > 120 && height > 120, true);
+    });
+
+    it('cpToModel reads the public square fixture and modelToCp round-trips it', async () => {
+        const text = await Deno.readTextFile('test/fixtures/square.cp');
+        const model = ReadWrite.cpToModel(text);
+        assertEquals(model.points.length, 5);
+        assertEquals(model.segments.length, 6);
+        assertEquals(model.faces.length, 2);
+        assertEquals(model.segments.filter((s) => s.assignment === 'B').length, 4);
+        assertEquals(model.segments.filter((s) => s.assignment === 'M').length, 1);
+        assertEquals(model.segments.filter((s) => s.assignment === 'V').length, 1);
+        assertEquals(ReadWrite.modelToCp(model), text);
+
+        const filename = 'test/test.cp';
+        const written = await ReadWrite.writeCp(model, filename);
+        assertEquals(await Deno.readTextFile(filename), written);
+        await Deno.remove(filename);
+    });
+
+    it('cpToModel keeps a public faceless fixture editable and exportable', async () => {
+        const text = await Deno.readTextFile('test/fixtures/faceless.cp');
+        const model = ReadWrite.cpToModel(text);
+        assertEquals(model.faces.length, 0);
+        assertEquals(model.segments.length, 4);
+        assertEquals(ReadWrite.modelToCp(model), text);
+    });
+
+    it('cpToModel round-trips the public birdbase geometry within floating-point tolerance', async () => {
+        const text = await Deno.readTextFile('test/fixtures/birdbase.cp');
+        const model = ReadWrite.cpToModel(text);
+        const rows = (value: string) => value.trim().split(/\r?\n/).map((line) => {
+            const [type, ...coordinates] = line.trim().split(/\s+/);
+            return {type: Number(type), coordinates: coordinates.map(Number)};
+        });
+        const input = rows(text);
+        const output = rows(ReadWrite.modelToCp(model));
+        assertEquals(model.segments.length, input.length);
+        // Ends equal up to rounding noise are one point: V - E + F = 1
+        assertEquals([model.points.length, model.faces.length], [13, 14]);
+        assertEquals(output.length, input.length);
+        for (let i = 0; i < input.length; i++) {
+            assertEquals(output[i].type, input[i].type);
+            assertEquals(output[i].coordinates.length, input[i].coordinates.length);
+            for (let j = 0; j < input[i].coordinates.length; j++) {
+                assertEquals(Math.abs(output[i].coordinates[j] - input[i].coordinates[j]) < 1e-6, true);
+            }
+        }
+    });
+
+    it('loadText detects cp and maps auxiliary lines to type 4', async () => {
+        const text = await Deno.readTextFile('test/fixtures/square.cp');
+        const command = new Command(new Model());
+        assertEquals(ReadWrite.loadText(command, text), 'cp');
+        assertEquals(command.model.segments.length, 6);
+
+        const auxiliary = ReadWrite.cpToModel('9 0 0 10 10\n');
+        assertEquals(auxiliary.segments[0].assignment, 'F');
+        assertEquals(ReadWrite.modelToCp(auxiliary).startsWith('4 '), true);
+    });
+
+    it('modelToCp writes the borders and the folds of a model made here, without any mark', () => {
+        const model = new Model().init(200, 200);
+        model.splitCross2d(model.points[0], model.points[1]);
+        const types = () => ReadWrite.modelToCp(model).trim().split('\n').map((line) => line[0]).sort().join('');
+        assertEquals(types(), '1111114');
+        const fold = model.segments.find((s) => s.p1.xf === 0 && s.p2.xf === 0)!;
+        const right = model.points.filter((p) => p.xf > 0);
+        model.rotate(fold, 90, right);
+        const up = right.every((p) => p.z > 0);
+        assertEquals(types().at(-1), up ? '3' : '2', 'raised towards the front: valley');
+        model.rotate(fold, -180, right);
+        assertEquals(types().at(-1), up ? '2' : '3');
+        fold.assignment = 'F';
+        assertEquals(types().at(-1), '4', 'a flat mark stays auxiliary');
+        fold.assignment = 'M';
+        assertEquals(types(), '1111112', 'the mark wins');
+        model.segments.forEach((s) => { s.assignment = 'F'; });
+        assertEquals(types(), '4444444', 'on the borders too');
     });
 });
