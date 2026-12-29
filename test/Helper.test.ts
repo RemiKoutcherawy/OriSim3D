@@ -13,6 +13,8 @@ import { assertEquals } from "@std/assert";
 class MockView3d {
   indexMap = new Map();
   scale = 10;
+  angleX = 0;
+  angleY = 0;
   constructor(model: Model) {
     model.points.forEach((point, index) => {
       this.indexMap.set(point, index);
@@ -1163,5 +1165,115 @@ describe("Helper Tests", () => {
     assertEquals((view3d as any).angleX > 0, true);
     // deno-lint-ignore no-explicit-any
     assertEquals((view3d as any).angleY > 0, true);
+  });
+
+  function setupLayerStack() {
+    const model = new Model().init(200, 200);
+    model.faces = [];
+    const first = new Face(model.points);
+    const second = new Face(model.points);
+    first.offset = 0;
+    second.offset = 1;
+    model.faces.push(first, second);
+    const command = new Command(model);
+    const view3d = new MockView3d(model);
+    Object.assign(view3d, {
+      angleX: 0,
+      angleY: 0,
+      initModelView: () => {},
+      initPerspective: () => {},
+      initBuffers: () => {},
+    });
+    const helper = new Helper(model, command, view3d);
+    helper.eventCanvas3d = (event: { xCanvas: number; yCanvas: number }) => event;
+    helper.search3d = () => ({ points: [], segments: [], faces: model.faces });
+    return { model, command, view3d, helper, first, second };
+  }
+
+  it("Alt+click cycles the active layer without emitting a command", () => {
+    const { model, command, helper, first, second } = setupLayerStack();
+    const cmd = captureCmd(command);
+    const event = {
+      altKey: true,
+      button: 0,
+      pointerType: "mouse",
+      xCanvas: 0,
+      yCanvas: 0,
+    };
+
+    assertEquals(helper.frontToBackFaces(model.faces), [second, first]);
+    helper.down3d(event);
+    assertEquals(helper.layerFace, second);
+    assertEquals(helper.orbiting, false);
+    helper.up3d(event);
+
+    assertEquals(helper.layerFace, first);
+    assertEquals(first.select, true);
+    assertEquals(second.select, false);
+    assertEquals(cmd.length, 0);
+  });
+
+  it("Alt+drag moves the active layer and records an undoable order", () => {
+    const { model, command, view3d, helper, first, second } = setupLayerStack();
+    const cmd = captureCmd(command);
+    const event = {
+      altKey: true,
+      button: 0,
+      pointerType: "mouse",
+      xCanvas: 0,
+      yCanvas: 0,
+    };
+    helper.down3d(event);
+    helper.up3d(event);
+    assertEquals(helper.layerFace, first);
+
+    helper.down3d(event);
+    const drag = {
+      altKey: true,
+      buttons: 1,
+      pointerType: "mouse",
+      xCanvas: 0,
+      yCanvas: -24,
+    };
+    helper.move3d(drag);
+    assertEquals(helper.label, "1/2");
+    assertEquals(view3d.angleX, 0);
+    assertEquals(view3d.angleY, 0);
+    helper.up3d(drag);
+
+    assertEquals(cmd, ["order f0 f1"]);
+    assertEquals(first.offset, 1);
+    assertEquals(second.offset, 0);
+    assertEquals(command.instructions[command.instructions.length - 1], "order f0 f1");
+
+    command.command("undo");
+    while (command.anim()) {}
+    assertEquals(model.faces[0].offset, 0);
+    assertEquals(model.faces[1].offset, 1);
+  });
+
+  it("Alt+drag down moves the top layer backward", () => {
+    const { model, command, helper, first, second } = setupLayerStack();
+    const cmd = captureCmd(command);
+
+    helper.startLayerDrag(model.faces, 0, 0);
+    helper.updateLayerDrag(24);
+    helper.finishLayerDrag(false);
+
+    assertEquals(cmd, ["order f0 f1"]);
+    assertEquals(first.offset, 1);
+    assertEquals(second.offset, 0);
+  });
+
+  it("Alt+drag without a rank change emits no order", () => {
+    const { model, command, helper, first, second } = setupLayerStack();
+    const cmd = captureCmd(command);
+
+    helper.startLayerDrag(model.faces, 0, 0);
+    helper.finishLayerDrag(false);
+
+    assertEquals(cmd.length, 0);
+    assertEquals(first.offset, 0);
+    assertEquals(second.offset, 1);
   });
 });

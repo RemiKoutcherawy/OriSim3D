@@ -335,12 +335,7 @@ export class ReadWrite {
     // (the same offset View3d applies per-vertex when rendering), so faces
     // reordered by the order/offset commands sort correctly here too.
     static svgFaceDepth(face) {
-        const n = Model.normal(face);
-        let z = 0;
-        for (const p of face.points) {
-            z += p.z + face.offset * n[2];
-        }
-        return z / face.points.length;
+        return Model.layerDepth(face);
     }
 
     // Pure render of the current xCanvas/yCanvas projection to SVG polygons+lines and their

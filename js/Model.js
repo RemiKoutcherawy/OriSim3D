@@ -863,6 +863,14 @@ export class Model {
         return [nx / len, ny / len, nz / len];
     }
 
+    static layerDepth(face) {
+        const n = Model.normal(face);
+        const offset = face.offset ?? 0;
+        let z = 0;
+        for (const p of face.points) z += p.z + offset * n[2];
+        return z / face.points.length;
+    }
+
     // Compute dihedral angle in degrees between two faces
     static dihedralAngle(face1, face2) {
         const n1 = Model.normal(face1);

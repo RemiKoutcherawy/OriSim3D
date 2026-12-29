@@ -15,6 +15,7 @@
 
 * Créer des plis par cliquer-glisser entre points ou plis
 * Voir un pliage par cliquer-glisser une face, avec un pli sélectionné
+* Réordonner les faces superposées : Alt + clic pour choisir la couche, Alt + glisser vertical (haut = avant, bas = arrière)
 * Visualisation 3D en temps réel
 * Flèches courbes avec pointes triangulaires à l’écran et dans l’export SVG, dans un style
   simplifié inspiré d’Ori Studio ; variantes vallée, montagne et pli-dépli dans le module partagé

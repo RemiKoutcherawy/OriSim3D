@@ -1,12 +1,13 @@
 import {Segment} from './Segment.js';
 import {Face} from './Face.js';
 import {Vector3} from './Vector3.js';
-import {State} from './Model.js';
+import {Model, State} from './Model.js';
 import {mat4} from './View3d.js';
 import {Arrow} from './Arrow.js';
 
 const CLICK_PX_MOUSE = 12;
 const CLICK_PX_TOUCH = 24;
+const LAYER_DRAG_PX = 24;
 // A fingertip covers far more pixels than a cursor: widen the pick radii accordingly
 const PICK_FACTOR_TOUCH = 2;
 const SNAP_ANGLE = 45;
@@ -31,6 +32,8 @@ export class Helper {
         this.pointers = new Map();
         this.pinching = false;
         this.pinchDistance = 0;
+        this.layerFace = undefined;
+        this.layerDrag = undefined;
 
         // To test with Deno, view3d (and its overlay) may be null
         const overlay = view3d?.overlay;
@@ -153,6 +156,7 @@ export class Helper {
         this.currentSegment = undefined;
         this.moving = false;
         this.orbiting = false;
+        this.layerDrag = undefined;
     }
 
     clearSelection() {
@@ -177,7 +181,9 @@ export class Helper {
             return;
         }
         const context = (this.currentCanvas === '2d' ? this.view2d.canvas2d : this.view3d.overlay).getContext('2d');
-        if (this.willFold()) {
+        if (this.layerDrag) {
+            this.drawFilledArrow(context, this.firstX, this.firstY, this.currentX, this.currentY, Helper.FOLD_AMBER);
+        } else if (this.willFold()) {
             this.drawHollowArrow(context, this.firstX, this.firstY, this.currentX, this.currentY);
         } else {
             const color = this.moving ? 'orange' : Helper.VALLEY_COLOR;
@@ -493,6 +499,7 @@ export class Helper {
 
     /** Would releasing now actually rotate the dragged face or point? */
     willFold() {
+        if (this.layerDrag) return false;
         const axis = this.selectedAxis();
         if (!axis || !this.canFoldOn(axis)) return false;
         return !!this.angleFor(axis);
@@ -505,6 +512,52 @@ export class Helper {
         this.rotatePoints(axis, angle);
         this.model.points.forEach(p => { p.select = false; });
         this.model.faces.forEach(f => { f.select = false; });
+    }
+
+    frontToBackFaces(faces) {
+        return [...faces].sort((a, b) => Model.layerDepth(b) - Model.layerDepth(a));
+    }
+
+    selectLayerFace(face) {
+        this.model.faces.forEach(f => { f.select = f === face; });
+        this.layerFace = face;
+    }
+
+    startLayerDrag(faces, x, y) {
+        const stack = this.frontToBackFaces(faces);
+        const face = stack.includes(this.layerFace) ? this.layerFace : stack[0];
+        const from = stack.indexOf(face);
+        this.down([], [], [face], x, y);
+        this.layerDrag = {stack, face, from, to: from};
+        this.selectLayerFace(face);
+        this.label = `${from + 1}/${stack.length}`;
+    }
+
+    updateLayerDrag(y) {
+        const drag = this.layerDrag;
+        if (!drag) return;
+        const delta = Math.round((y - this.firstY) / LAYER_DRAG_PX);
+        drag.to = Math.max(0, Math.min(drag.stack.length - 1, drag.from + delta));
+        this.label = `${drag.to + 1}/${drag.stack.length}`;
+    }
+
+    finishLayerDrag(click) {
+        const drag = this.layerDrag;
+        if (!drag) return;
+        if (click) {
+            const next = (drag.from + 1) % drag.stack.length;
+            this.selectLayerFace(drag.stack[next]);
+        } else {
+            if (drag.to !== drag.from) {
+                const ordered = [...drag.stack];
+                const [face] = ordered.splice(drag.from, 1);
+                ordered.splice(drag.to, 0, face);
+                this.command.command(`order ${ordered.map(f => this.id(f)).join(' ')}`);
+                this.runQueuedNow();
+            }
+            this.selectLayerFace(drag.face);
+        }
+        this.out();
     }
 
     /**
@@ -797,6 +850,11 @@ export class Helper {
         this.setPointerType(event);
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas);
+        if (event.altKey && faces.length) {
+            this.orbiting = false;
+            this.startLayerDrag(faces, xCanvas, yCanvas);
+            return;
+        }
         this.orbiting = event.button === 1 || event.shiftKey || (points.length === 0 && segments.length === 0 && faces.length === 0);
         // Turning the view must not fold or crease what is under the pointer
         if (this.orbiting) this.down([], [], [], xCanvas, yCanvas);
@@ -808,6 +866,12 @@ export class Helper {
         this.currentCanvas = '3d';
         this.shiftKey = !!event.shiftKey;
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
+        if (this.layerDrag) {
+            this.currentX = xCanvas;
+            this.currentY = yCanvas;
+            this.updateLayerDrag(yCanvas);
+            return;
+        }
         const contextFace = this.downFace || undefined;
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas, contextFace);
         // Handle 3d rotation
@@ -833,6 +897,13 @@ export class Helper {
     // Up on 3d overlay
     up3d(event) {
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
+        if (this.layerDrag) {
+            this.currentX = xCanvas;
+            this.currentY = yCanvas;
+            this.updateLayerDrag(yCanvas);
+            this.finishLayerDrag(this.isClick());
+            return;
+        }
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas);
         this.up(points, segments, faces);
         if (points.length === 0 && segments.length === 0 && faces.length === 0) {

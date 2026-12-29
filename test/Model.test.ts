@@ -715,6 +715,18 @@ describe("Model", () => {
         const flatFace = new Face([b, bFlat, cFlat, c]);
         assertEquals(Model.signedDihedralAngle(face1, flatFace, b, c), 0);
     });
+    it('Model.layerDepth includes offset along face normal', () => {
+        const face = new Face([
+            new Point(0, 0, 0, 0, 0),
+            new Point(1, 0, 1, 0, 0),
+            new Point(1, 1, 1, 1, 0),
+            new Point(0, 1, 0, 1, 0),
+        ]);
+        face.offset = 2;
+        assertEquals(Model.layerDepth(face), 2);
+        face.offset = -1;
+        assertEquals(Model.layerDepth(face), -1);
+    });
     it('Model.incidentFaces', () => {
         const p1 = new Point(0, 0, 0, 0, 0);
         const p2 = new Point(10, 0, 10, 0, 0);
