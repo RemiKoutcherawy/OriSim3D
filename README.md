@@ -62,11 +62,11 @@ Garder le livre à côté de l'écran. Une étape du livre correspond en génér
 2. **Choisir l'axe.** Cliquer sur le pli : il devient rouge.
 3. **Plier.** Glisser vers l'axe une face qui le borde. Tout le papier relié à cette face, d'un
    côté de l'axe, se colore puis tourne avec elle. Il n'y a rien à sélectionner.
-5. **Lire montagne ou vallée.** Le pliage marque lui-même les plis : tirets pour une vallée,
+4. **Lire montagne ou vallée.** Le pliage marque lui-même les plis : tirets pour une vallée,
    tiret-point pour une montagne, trait plein pour les bords, plein et fin pour un pli pas encore plié.
    Pour corriger, survoler un pli et taper `m` ou `v` ; recommencer retire la marque.
-6. **Revenir en arrière.** Ctrl+Z, les boutons ou le curseur des étapes.
-7. **Exporter.** Menu Fichier, puis Exporter. « Exporter instruction » garde le modèle complet.
+5. **Revenir en arrière.** Ctrl+Z, les boutons ou le curseur des étapes.
+6. **Exporter.** Menu Fichier, puis Exporter. « Exporter instruction » garde le modèle complet.
 
 À savoir :
 

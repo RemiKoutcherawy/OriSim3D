@@ -19,17 +19,24 @@ Workflow cible :
 
 | Lot | État | Livraison |
 |---|---|---|
-| 1 — Sélection automatique du côté mobile | À faire | — |
-| 2 — Angles exacts, raccourcis M/V et vue 2D épurée | À faire | — |
-| 3 — Superposition des faces à la souris | Implémenté, en revue | [PR draft #39](https://github.com/RemiKoutcherawy/OriSim3D/pull/39) |
-| 4 — Flèches inspirées d’Ori Studio | Implémenté | PR courante, créée depuis `master` |
-| 5 — Import/export `.cp` | Implémenté | PR courante, réunie avec le lot 4 |
-| 6 — Bases, confort 2D et guide utilisateur | À faire | — |
+| 1 — Sélection automatique du côté mobile | Intégré | [PR #41](https://github.com/RemiKoutcherawy/OriSim3D/pull/41) |
+| 2 — Angles exacts, raccourcis M/V et vue 2D épurée | Intégré | [PR #41](https://github.com/RemiKoutcherawy/OriSim3D/pull/41) |
+| 3 — Superposition des faces | Intégré, devenue automatique | [PR #39](https://github.com/RemiKoutcherawy/OriSim3D/pull/39) |
+| 4 — Flèches inspirées d’Ori Studio | Intégré | [PR #40](https://github.com/RemiKoutcherawy/OriSim3D/pull/40) |
+| 5 — Import/export `.cp` | Intégré | [PR #40](https://github.com/RemiKoutcherawy/OriSim3D/pull/40) |
+| 6 — Bases, confort 2D et guide utilisateur | Intégré | [PR #41](https://github.com/RemiKoutcherawy/OriSim3D/pull/41) |
 
 Le plan initial et son périmètre ont été approuvés dans la
-[PR #38](https://github.com/RemiKoutcherawy/OriSim3D/pull/38), désormais fusionnée. Les lots 4
-et 5 sont réunis dans cette nouvelle PR depuis `master` ; le lot 3 reste suivi séparément dans
-la PR #39.
+[PR #38](https://github.com/RemiKoutcherawy/OriSim3D/pull/38). Les PR #39, #40 et #41 sont
+fermées sans fusion GitHub : leurs commits ont été intégrés directement dans `master`.
+
+Le résultat s’écarte du plan sur quatre points, la suite du document décrivant l’intention d’origine :
+
+- le pliage ordonne lui-même les couches : Alt + clic, Alt + glisser et la commande `order`
+  ont été retirés ;
+- le pliage marque lui-même montagne ou vallée ; seules les touches `m` et `v` corrigent un pli ;
+- les gestes ne donnent que des angles multiples de 45°, sans angle libre ;
+- un `.cp` ouvert est traduit en instructions quand c’est possible.
 
 ---
 
@@ -79,9 +86,8 @@ depuis `master` après fusion du lot précédent — pas de PR empilées.
 3. **Finitions** (lot 6) : menu des bases commenté, navigation 2D et guide utilisateur à
    compléter.
 
-La superposition à la souris (lot 3) est implémentée dans la PR #39. Les flèches et l’interopérabilité
-`.cp` (lots 4 et 5) sont implémentées dans la PR courante ; leur validation visuelle et leur ouverture
-dans Ori Studio restent à faire par l’utilisateur.
+Ces manques sont traités dans `master`. Restent à faire par l’utilisateur la validation visuelle des
+flèches et l’ouverture des `.cp` dans Ori Studio.
 
 ## Principes directeurs
 
@@ -194,9 +200,7 @@ dans Ori Studio restent à faire par l’utilisateur.
 | 5 | Interop `.cp` | Échange de patrons à plat avec Ori Studio, basé sur des exemples publics |
 | 6 | Finitions | Bases accessibles et guide complet |
 
-Le Lot 3 a été traité en premier à ta demande et suit son propre cycle de revue dans la PR #39.
-Les lots 4 et 5 sont exceptionnellement réunis dans la PR courante, également à ta demande. Les
-lots 1, 2 et 6 restent à implémenter ; chaque prochain lot fera l'objet d'une PR autonome avec tests.
+Cet ordre était la proposition initiale ; les six lots sont maintenant intégrés dans `master`.
 
 ## Hors scope volontaire
 
@@ -218,7 +222,5 @@ lots 1, 2 et 6 restent à implémenter ; chaque prochain lot fera l'objet d'une 
 
 ## Prochaine action proposée
 
-Valider les lots 4 et 5 : vérifier visuellement les flèches sur deux ou trois étapes du livre,
-ouvrir dans Ori Studio un `.cp` exporté par OriSim3D et réimporter dans OriSim3D un petit `.cp`
-produit par Ori Studio. Relire parallèlement le lot 3 dans la PR #39. Pour la suite du développement,
-choisir parmi les lots 1, 2 et 6, qui restent à faire.
+Valider à l’usage : vérifier les flèches sur deux ou trois étapes du livre, ouvrir dans Ori Studio
+un `.cp` exporté par OriSim3D et ouvrir dans OriSim3D un petit `.cp` produit par Ori Studio.
