@@ -105,12 +105,12 @@ depuis `master` après fusion du lot précédent — pas de PR empilées.
 
 ### Lot 3 — Superposition des faces à la souris
 
-- **Proposition d'interaction à valider** : un mode **Calques** dans le menu Édition. Dans
-  ce mode, cliquer une pile sélectionne une face, puis un glisser vertical la fait monter ou
-  descendre dans la pile ; la molette peut offrir le même réglage. Hors de ce mode, tous les
-  gestes de pliage actuels restent inchangés.
-- Afficher le rang de la face survolée et surligner la pile concernée pour rendre l'ordre
-  visible avant validation.
+- **Interaction retenue** : **Alt + clic** sur une pile pour choisir la couche active, puis
+  **Alt + glisser vertical** pour la déplacer — vers le haut pour la rapprocher, vers le bas
+  pour l'éloigner. Sans clic préalable, le glisser déplace la face visible au sommet. Aucun
+  mode Calques et aucune commande console.
+- Surbrillance de la couche active et affichage du rang cible pendant le glisser. Alt + glisser
+  ne doit déclencher ni rotation de caméra, ni pli, ni tracé.
 - Réutiliser `pickFaces3d()` et `face.offset` ; ajouter une opération de réordonnancement
   dans `Model.js` et émettre une instruction enregistrée pour que timeline et undo/redo
   continuent de fonctionner.
@@ -151,8 +151,8 @@ depuis `master` après fusion du lot précédent — pas de PR empilées.
   d'import, d'export et d'aller-retour géométrie + assignations.
 - **Validation utilisateur** : ouvrir dans Ori Studio un `.cp` produit par OriSim3D et
   rouvrir dans OriSim3D un petit `.cp` produit par Ori Studio.
-- **Fixture utile** : un petit fichier `.cp` exporté d'Ori Studio contenant au moins un bord,
-  une montagne et une vallée.
+- **Référence retenue** : des exemples publics Ori Studio / Oriedita, versionnés comme fixtures
+  dans `test/`, couvrant au moins un bord, une montagne et une vallée.
 
 ### Lot 6 — Finitions et guide de création
 
@@ -169,16 +169,16 @@ depuis `master` après fusion du lot précédent — pas de PR empilées.
 
 | Ordre | Lot | Résultat démontrable |
 |---|---|---|
-| 1 | Pliage direct | Plier sans sélection, avec preview du côté mobile |
-| 2 | Angles et M/V | Saisie rapide et précise sans console |
-| 3 | Superposition souris | Réordonner une pile à la souris, avec undo et export |
+| 1 | Superposition souris | Alt + clic et Alt + glisser pour réordonner une pile, avec undo et export |
+| 2 | Pliage direct | Plier sans sélection, avec preview du côté mobile |
+| 3 | Angles et M/V | Saisie rapide et précise sans console |
 | 4 | Flèches Ori Studio | Flèches courbes homogènes à l'écran et en SVG |
-| 5 | Interop `.cp` | Échange de patrons à plat avec Ori Studio |
+| 5 | Interop `.cp` | Échange de patrons à plat avec Ori Studio, basé sur des exemples publics |
 | 6 | Finitions | Bases accessibles et guide complet |
 
-Les lots 4 et 5 sont indépendants et peuvent être intervertis selon ta priorité. Chaque lot
-fait l'objet d'une PR autonome avec tests ; je peux les prendre en charge successivement sur
-ta demande.
+Le Lot 3 passe en premier à ta demande. Les lots 4 et 5 restent indépendants et peuvent être
+intervertis ensuite. Chaque lot fait l'objet d'une PR autonome avec tests ; je peux les prendre
+en charge successivement sur ta demande.
 
 ## Hors scope volontaire
 
@@ -191,7 +191,8 @@ ta demande.
 
 - Ne pas casser les gestes existants : `test/Helper.test.ts` est déjà très fourni ; ajouter
   des tests plutôt que réécrire les anciens.
-- Le mode Calques ne doit pas modifier les gestes de pliage hors de son activation.
+- Alt + glisser ne doit pas modifier la caméra, plier une face ou tracer un pli ; Alt + clic
+  sert uniquement à choisir la couche active.
 - Le calcul du côté mobile reste en 2D (`xf,yf`), même pour un glisser en vue 3D.
 - `.cp` et FOLD doivent avoir des limites documentées pour éviter les pertes silencieuses
   d'information lors des allers-retours.
@@ -199,6 +200,7 @@ ta demande.
 
 ## Prochaine action proposée
 
-Après validation de l'interaction des calques et du périmètre des flèches, commencer par le
-**Lot 1** (ou par le Lot 3/4 si tu préfères traiter d'abord ces manques), avec code, tests,
-démo et PR draft.
+L'implémentation commence par le **Lot 3** : Alt + clic pour choisir la couche, Alt + glisser
+vertical pour la réordonner, commande `order` existante pour l'historique, tests Deno et PR
+dédiée. Les flèches seront traitées ensemble à l'écran et dans le SVG ; l'interop `.cp`
+utilisera des exemples publics Ori Studio / Oriedita comme références.
