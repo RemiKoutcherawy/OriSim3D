@@ -24,9 +24,6 @@ export class Helper {
         this.touchTime = 0;
         this.lastClickPoints = [];
         this.pointerType = 'mouse';
-        // Folds snap to multiples of 45° unless Shift is down or the free angle button is on
-        this.shiftKey = false;
-        this.freeAngle = false;
         // Mouse coordinates, first and current
         this.firstX = this.firstY = this.currentX = this.currentY = undefined;
         this.pointers = new Map();
@@ -118,12 +115,12 @@ export class Helper {
         else if (key === 'z') this.command.command('undo');
     }
 
-    // Mark a crease 'M', 'V' or 'U'; the same mark twice clears it.
+    // Correct the mark of a crease, 'M' or 'V', set while folding; the same mark twice clears it.
+    // The borders of the paper have none.
     // The hovered crease wins over the armed axis, unless the axis is in the hovered stack.
     assign(assignment, segment = this.creaseToAssign()) {
-        if (!segment) return;
+        if (!segment || segment.assignment === 'B') return;
         const next = segment.assignment === assignment ? 'U' : assignment;
-        if (next === segment.assignment) return;
         this.command.command(`${ASSIGN_COMMANDS[next]} ${this.id(segment)}`);
         this.runQueuedNow();
     }
@@ -173,47 +170,41 @@ export class Helper {
     static VALLEY_COLOR = 'green';
 
     // Draw drag preview when down on a point, segment, or face: a filled arrow
-    // for creasing (green — a crease has no mountain/valley until it's
-    // actually folded) or moving a selected point (orange), a hollow arrow
-    // only when the drag will actually fold the face or point (willFold()) — see Arrow.svg.
+    // for creasing (green and straight, the paper stays flat — a crease has no
+    // mountain/valley until it's actually folded) or moving a selected point (orange), a hollow arrow
+    // only when the drag will actually fold the face or point (willFold()) — see Arrow.draw.
     draw() {
         if (!this.downPoint && !this.downSegment && !this.downFace) {
             return;
         }
         const context = (this.currentCanvas === '2d' ? this.view2d.canvas2d : this.view3d.overlay).getContext('2d');
-        if (this.layerDrag) {
-            this.drawFilledArrow(context, this.firstX, this.firstY, this.currentX, this.currentY, Helper.FOLD_AMBER);
-        } else if (this.willFold()) {
-            this.drawHollowArrow(context, this.firstX, this.firstY, this.currentX, this.currentY);
-        } else {
-            const color = this.moving ? 'orange' : Helper.VALLEY_COLOR;
-            this.drawFilledArrow(context, this.firstX, this.firstY, this.currentX, this.currentY, color);
-        }
-        if (this.label) {
-            const radius = 18;
-            context.fillStyle = 'skyblue';
-            context.beginPath();
-            context.arc(this.currentX, this.currentY - 16, radius, 0, 2 * Math.PI);
-            context.stroke();
-            context.fill();
-            context.fillStyle = 'black';
-            context.font = '20px serif';
-            context.fillText(this.label, this.currentX - 10, this.currentY - 8);
-        }
+        const arrow = {x1: this.firstX, y1: this.firstY, x2: this.currentX, y2: this.currentY, headLength: 20};
+        if (this.layerDrag) Object.assign(arrow, {color: Helper.FOLD_AMBER, width: 4, headWidth: 14});
+        else if (this.willFold()) Object.assign(arrow, {color: Helper.FOLD_AMBER, width: 2.5, headWidth: 16, mountain: true});
+        else if (this.moving) Object.assign(arrow, {color: 'orange', width: 4, headWidth: 14});
+        else Object.assign(arrow, {color: Helper.VALLEY_COLOR, width: 4, headWidth: 14, straight: true});
+        Arrow.draw(context, arrow);
+        if (this.label) this.drawLabel(context, arrow);
     }
 
-    drawFilledArrow(context, x1, y1, x2, y2, color = 'green') {
-        Arrow.draw(context, x1, y1, x2, y2, {color, width: 4, headLength: 20, headWidth: 14, bend: 0.12});
-    }
-
-    drawHollowArrow(context, x1, y1, x2, y2) {
-        Arrow.draw(context, x1, y1, x2, y2, {
-            color: Helper.FOLD_AMBER,
-            variant: 'mountain',
-            width: 2.5,
-            headLength: 20,
-            headWidth: 16,
-        });
+    // Label in a disc past the tip, in line with it, so it never hides the arrow
+    drawLabel(context, arrow) {
+        const radius = 20;
+        // No direction yet when the pointer has not moved: above it
+        const [tx, ty] = Arrow.shape(arrow)?.tangent ?? [0, -1];
+        const x = arrow.x2 + tx * (radius + 6), y = arrow.y2 + ty * (radius + 6);
+        context.save();
+        context.fillStyle = 'skyblue';
+        context.beginPath();
+        context.arc(x, y, radius, 0, 2 * Math.PI);
+        context.stroke();
+        context.fill();
+        context.fillStyle = 'black';
+        context.font = '20px serif';
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillText(this.label, x, y);
+        context.restore();
     }
 
     // Logic begins here
@@ -269,19 +260,9 @@ export class Helper {
             && this.sameStack(points, this.lastClickPoints);
     }
 
-    faceBorderSegments(face) {
-        const segs = [];
-        const pts = face.points;
-        for (let i = 0; i < pts.length; i++) {
-            const s = this.model.getSegment(pts[i], pts[(i + 1) % pts.length]);
-            if (s) segs.push(s);
-        }
-        return segs;
-    }
-
     // Fold angle for the current pull: snapped, or to the degree when free
     rotationLabel(s, refX, refY, x, y) {
-        const step = this.freeAngle || this.shiftKey ? 1 : SNAP_ANGLE;
+        const step = SNAP_ANGLE;
         return Math.round(this.pullAngle(s, refX, refY, x, y) / step) * step || 0; // no -0
     }
 
@@ -759,7 +740,6 @@ export class Helper {
     // Move on flat 2d
     move2d(event) {
         this.currentCanvas = '2d';
-        this.shiftKey = !!event.shiftKey;
         if (this.panning && event.buttons > 0) {
             const dx = event.clientX - this.panFrom.x, dy = event.clientY - this.panFrom.y;
             // Still a click
@@ -864,7 +844,6 @@ export class Helper {
     // Move on 3d overlay
     move3d(event) {
         this.currentCanvas = '3d';
-        this.shiftKey = !!event.shiftKey;
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
         if (this.layerDrag) {
             this.currentX = xCanvas;

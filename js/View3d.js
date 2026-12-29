@@ -2,6 +2,7 @@
 // Inspired by https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/Tutorial/Lighting_in_WebGL Sample 7
 // No uNormalMatrix but vLightingBack
 import { Vector3 } from './Vector3.js';
+import { Segment } from './Segment.js';
 
 export class View3d {
     // Vertex shader program
@@ -40,14 +41,11 @@ export class View3d {
                 
         uniform sampler2D uSamplerFront;
         uniform sampler2D uSamplerBack;
-        uniform bool uLine; 
         out vec4 outColor; 
         void main(void) {
             highp vec4 texelColor;
             highp vec3 lighting = vLighting;
-            if (uLine) {
-                texelColor = vec4(0.0, 0.0, 0.0, 1.0);
-            } else if (gl_FrontFacing) {
+            if (gl_FrontFacing) {
                 texelColor = texture(uSamplerFront, vTexCoordsFront);
             } else {
                 texelColor = texture(uSamplerBack,  vTexCoordsBack);
@@ -78,7 +76,6 @@ export class View3d {
     ftx = [];
     btx = [];
     fnr = [];
-    lin = [];
 
     constructor(model, canvas3d) {
         this.model = model;
@@ -146,7 +143,7 @@ export class View3d {
         }
         gl.useProgram(program);
         gl.program = program;
-        this.uniforms = Object.fromEntries(['uModelViewMatrix', 'uProjectionMatrix', 'uSamplerFront', 'uSamplerBack', 'uLine']
+        this.uniforms = Object.fromEntries(['uModelViewMatrix', 'uProjectionMatrix', 'uSamplerFront', 'uSamplerBack']
             .map((name) => [name, gl.getUniformLocation(program, name)]));
     }
     initTextures() {
@@ -205,33 +202,25 @@ export class View3d {
         this.ftx = [];
         this.btx = [];
         this.fnr = [];
-        this.lin = [];
         this.indexMap = new WeakMap();
         for (const f of this.model.faces) {
             const pts = f.points;
             const n = this.normal(pts);
-            const faceIndex = new Map();
             for (let i = 1; i < pts.length - 1; i++) {
                 for (const p of [pts[0], pts[i], pts[i + 1]]) {
                     const index = this.vtx.length / 3;
                     if (!this.indexMap.has(p)) this.indexMap.set(p, index);
-                    if (!faceIndex.has(p)) faceIndex.set(p, index);
                     this.vtx.push(p.x + f.offset * n[0], p.y + f.offset * n[1], p.z + f.offset * n[2]);
                     this.fnr.push(...n);
                     this.ftx.push((200 + p.xf) / this.wTexFront, (200 + p.yf) / this.hTexFront);
                     this.btx.push((200 + p.xf) / this.wTexBack, (200 + p.yf) / this.hTexBack);
                 }
             }
-            pts.forEach((p, i) => this.lin.push(faceIndex.get(p), faceIndex.get(pts[(i + 1) % pts.length])));
         }
         this.vtxBuffer = this.attribute(this.vtxBuffer, 'aVertexPosition', this.vtx, 3);
         this.fnrBuffer = this.attribute(this.fnrBuffer, 'aVertexNormal', this.fnr, 3);
         this.ftxBuffer = this.attribute(this.ftxBuffer, 'aTexCoordsFront', this.ftx, 2);
         this.btxBuffer = this.attribute(this.btxBuffer, 'aTexCoordsBack', this.btx, 2);
-        this.linBuffer ??= gl.createBuffer();
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.linBuffer);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(this.lin), gl.STATIC_DRAW);
-        gl.uniform1i(this.uniforms.uLine, 0);
         gl.bindVertexArray(null);
     }
     attribute(buffer, name, data, size) {
@@ -330,27 +319,25 @@ export class View3d {
         // Faces
         gl.drawArrays(gl.TRIANGLES, 0, this.vtx.length / 3);
 
-        if (this.model.lines){
-            // Segments drawElements and not drawArrays because normals imply 3 vertices per triangle
-            gl.uniform1i(this.uniforms.uLine, 1);
-            gl.disable(gl.DEPTH_TEST);
-            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.linBuffer);
-            gl.drawElements(gl.LINES, this.lin.length, gl.UNSIGNED_INT, 0);
-            gl.enable(gl.DEPTH_TEST);
-            gl.uniform1i(this.uniforms.uLine, 0);
-        }
-
         // Model projected on overlay canvas
         const context2d = this.context2d;
         if (!context2d) return;
         context2d.clearRect(0, 0, this.overlay.width, this.overlay.height);
-        // Black segments are done by webgl, see this.model.lines
+        if (this.model.lines) this.drawCreases(this.model.segments);
         // Faces first so their fill/hover outline sits under segment and point highlights.
         this.drawFaces(this.model.faces);
         this.drawSegments(this.model.segments);
         this.drawPoints(this.model.points);
         if (this.model.labels) {
             this.drawLabels(context2d);
+        }
+    }
+
+    // All the creases in black, with the line of their assignment
+    drawCreases(segments) {
+        for (const s of segments) {
+            if (s.p1.xCanvas == null || s.p2.xCanvas == null) continue;
+            Segment.stroke(this.context2d, s, s.p1.xCanvas, s.p1.yCanvas, s.p2.xCanvas, s.p2.yCanvas);
         }
     }
 

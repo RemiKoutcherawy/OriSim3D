@@ -63,8 +63,8 @@ export class Model {
         const p2 = new Point(width, height, width, height, 0);
         const p3 = new Point(-width, height, -width, height, 0);
         this.points.push(p0, p1, p2, p3);
-        // 4 segments
-        this.segments.push(new Segment(p0, p1), new Segment(p1, p2), new Segment(p2, p3), new Segment(p3, p0));
+        // 4 segments, borders of the paper
+        this.segments.push(...[[p0, p1], [p1, p2], [p2, p3], [p3, p0]].map(([a, b]) => new Segment(a, b, 'B')));
         // 1 face
         this.faces.push(new Face([p0, p1, p2, p3]));
         // State run
@@ -882,8 +882,8 @@ export class Model {
     // Signed dihedral angle in degrees between two faces sharing edge [a, b], in the
     // FOLD edges_foldAngle convention: 0 flat, negative Mountain, positive Valley.
     // The shared edge is oriented by face1's own vertex winding (n1 x n2 is parallel
-    // to that edge, so its projection on the edge direction gives sin(angle) with a
-    // sign consistent with which way face2 folds relative to face1).
+    // to that edge, so its projection on the edge direction gives -sin(angle): a valley
+    // turns the front faces, the side of the normals, towards each other).
     static signedDihedralAngle(face1, face2, a, b) {
         const edgeDir = Model.#edgeDirection(face1, a, b);
         if (!edgeDir) return 0;
@@ -896,7 +896,13 @@ export class Model {
         ];
         const sin = cross[0] * edgeDir.x + cross[1] * edgeDir.y + cross[2] * edgeDir.z;
         const cos = n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2];
-        return Math.round(Math.atan2(sin, cos) * 180 / Math.PI);
+        return Math.round(Math.atan2(-sin, cos) * 180 / Math.PI) || 0; // no -0
+    }
+
+    // Signed angle of a crease, 0 on a border
+    foldAngle(segment) {
+        const faces = Model.incidentFaces(this, segment);
+        return faces.length === 2 ? Model.signedDihedralAngle(faces[0], faces[1], segment.p1, segment.p2) : 0;
     }
 
     // Unit direction of edge [a, b] as traversed by face's own vertex loop (a, b in either order)

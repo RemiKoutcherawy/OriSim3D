@@ -72,7 +72,7 @@ open http://localhost:8000
 ### Persistence
 (`js/ReadWrite.js`)
 - Reads/writes models as either the native line-based command-script text format or FOLD-spec JSON (`vertices_coords`/`edges_vertices`/`faces_vertices`). `models/*.txt` are saved command scripts; `models/*.fold` is FOLD JSON.
-- Crease type lives on `Segment.assignment` (`M`/`V`/`B`), set by commands `mountain`/`valley` or FOLD `edges_assignment`.
+- Crease type lives on `Segment.assignment` (`M`/`V`/`B`), set by folding (`Command.markFolds`), by commands `mountain`/`valley` or by FOLD `edges_assignment`. The borders are `B` from `define` on. `Segment.stroke` draws the matching line in both views.
 
 ---
 
