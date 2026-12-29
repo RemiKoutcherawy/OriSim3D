@@ -1,148 +1,204 @@
-# Plan de développement — Ergonomie : du diagramme de livre au modèle 3D
+# Plan de développement — Ergonomie et restitution : du livre papier au modèle 3D
 
 ## Objectif
 
 Créer d'autres modèles **à partir de diagrammes d'origami tels qu'on les trouve dans les
-livres**, de la manière la plus rapide et ergonomique possible. Privilégier la simplicité :
-petits chantiers incrémentaux, chacun livrable en PR avec tests, sans nouveau format de
-fichier, sans framework, sans solveur.
+livres**, de la manière la plus rapide et ergonomique possible. Le livre papier reste à côté
+de l'écran : **aucun calque image ou scan dans l'application**.
 
-Workflow cible en une phrase :
+Privilégier la simplicité : petits lots incrémentaux, chacun livrable en PR avec tests, sans
+nouveau format de fichier, sans framework et sans solveur physique.
 
-> **Calquer** le diagramme (image de fond) → **tracer** les plis (gestes existants) →
-> **cliquer l'axe, glisser la face** (côté mobile automatique, angle exact) →
-> **m/v** au clavier → étape suivante.
+Workflow cible :
 
----
-
-## Ce qui existe déjà (ne pas réécrire)
-
-- **Gestes 2D/3D** (`js/Helper.js`) : plis par glisser (point→point `by`, perpendiculaire,
-  parallèle, bissectrice), axe armé par clic sur un segment puis glisser face/point pour
-  plier, l'axe reste armé ensuite, sélection de piles de faces/points, double-clic point =
-  `adjust`, découpage de segments en glissant à travers, tactile/stylet, pinch-to-zoom.
-- **Timeline + undo/redo + snapshots** (`js/Command.js`, `js/Timeline.js`), lecture/pause.
-- **Script texte + exports** instructions / SVG / FOLD / diagrammes SVG par étape
-  (`js/ReadWrite.js`).
-- **Templates de bases** dans `templates/` : square-base, triangle-base, petal-fold,
-  rabbit-ear-fold, reverse-fold, all-folds.
-- **Assignation M/V** en commandes (`mountain`/`valley`), rendu en pointillés en vue 2D.
-
-## Les frictions qui bloquent la capture de diagrammes
-
-1. **Côté mobile manuel** (`Helper.rotatePointIds`) : pour plier « la moitié du dessus »,
-   il faut sélectionner chaque face (ou pile) ou chaque point, et la sélection est effacée
-   après chaque pli (`foldAlong`). Les instructions générées par gestes contiennent des
-   `a …` correctifs. Or dans un diagramme, **une étape = une ligne + un côté + un angle**.
-2. **Angle seulement au glisser** (`Helper.rotationLabel`, arrondi à 10°, zone morte < 10°) :
-   pas d'aimantation sur les angles de diagramme (45/90/180), pas de saisie exacte.
-3. **Clavier quasi inutilisé** (`Helper.keydown` : seulement Ctrl+Z/Y) : pas de raccourci
-   M/V alors que les diagrammes distinguent vallée/montagne. Et la vue 2D affiche toujours
-   les numéros (`View2d` ne respecte pas `model.labels`, contrairement à `View3d`), ce qui
-   surcharge l'écran quand on calque.
-4. **Pas d'image de diagramme en fond de vue 2D** (`js/View2d.js`) : impossible de calquer
-   une page scannée. Et le menu « Plis de base » est commenté dans `index.html` alors que
-   les templates existent.
-
-## Principe directeur
-
-**1 étape de diagramme = 1 geste à l'écran.** La topologie papier 2D (`xf,yf`, permanente)
-sert de source de vérité pour déterminer le côté mobile, **y compris quand le modèle est
-déjà plié en 3D**. Pas de solveur, pas de keyframes, pas de nouveau format.
+> **Livre papier à côté** → tracer les plis → cliquer l'axe et glisser la face → angle exact
+> et M/V au clavier → régler la superposition des faces à la souris → exporter en `.cp` ou
+> en SVG avec des flèches lisibles, dans un style inspiré d'Ori Studio.
 
 ---
 
-## Chantiers par priorité
+## Comment je peux prendre en charge le développement
 
-### P1 — Côté mobile automatique (chantier principal)
+Chaque lot ci-dessous est conçu pour être réalisé **de bout en bout par l'agent** :
 
-- **Solution simple** : quand aucune face n'est sélectionnée explicitement, calculer les
-  faces mobiles par **remplissage (flood fill) dans la topologie 2D** à partir de la face
-  glissée, en traversant les arêtes partagées **sauf celles portées par la ligne de l'axe**.
-  Points à tourner = points de ces faces (un point situé sur l'axe ne bouge de toute façon
-  pas). Comme les faces sont découpées le long des plis, deux faces de côtés opposés ne
-  partagent que des points sur la ligne de pli → **rotation rigide exacte, sans `adjust`
-  correctif**.
-- **Surbrillance pendant le glisser** : colorer les faces qui bougeront avant le
-  relâchement, pour garder le contrôle visuel.
-- **Surcharge manuelle conservée** : si des faces sont sélectionnées, elles définissent le
-  côté mobile (comportement actuel inchangé).
-- **Fichiers** : `js/Model.js` (nouvelle méthode, ex. `facesOnSide2d(faceDepart, axe)` +
-  tests dans `test/Model.test.ts`), `js/Helper.js` (`rotatePointIds` + preview),
-  `test/Helper.test.ts`.
-- **Critère d'acceptation** : plier un avion ou une cocotte depuis la feuille plate sans
-  sélectionner aucune face ni aucun point ; les instructions générées par gestes ne
-  contiennent plus de `a` correctif pour les plis simples.
-- **Estimation** : 2–4 jours.
-- **Note couches** : en 3D déjà plié, le calcul 2D fait bouger toutes les épaisseurs du
-  côté choisi — c'est le comportement « plier toute la pile », conforme à la plupart des
-  étapes de diagrammes. À documenter dans le README.
+- inspection du code et la plus petite modification compatible avec l'existant ;
+- implémentation dans les modules ES actuels, sans dépendance ni build step ;
+- ajout de tests Deno et exécution de toute la suite `deno test --allow-read --allow-write test` ;
+- modèle de démonstration et documentation à jour ;
+- branche `vibe/…`, commit vérifié et PR draft avec le résultat des checks.
 
-### P2 — Angles exacts au glisser
+Ta validation reste nécessaire sur trois points : **l'ergonomie réelle avec le livre papier,
+le rendu visuel des flèches et l'ouverture des fichiers `.cp` dans Ori Studio**.
 
-- Aimantation à 0 / ±45 / ±90 / ±135 / ±180 à moins de ~7° pendant le glisser (le label
-  d'angle existe déjà) ; **Shift** = angle libre au degré près (supprime l'arrondi à 10°).
-- **Fichiers** : `js/Helper.js` (`rotationLabel`) + tests.
-- **Estimation** : 0,5–1 jour.
-
-### P3 — Raccourcis clavier et vue 2D épurée
-
-- `m` / `v` sur le segment survolé = mountain / valley (commandes existantes), même touche
-  à nouveau pour effacer l'assignation.
-- Respecter `model.labels` dans `View2d` (masquer les numéros) pour une vue de calque propre.
-- **Fichiers** : `js/Helper.js` (`keydown`), `js/View2d.js`.
-- **Estimation** : 0,5–1 jour.
-
-### P4 — Calque image de diagramme en vue 2D
-
-- Menu Fichier > « Image de fond… » : charger une photo/scan du diagramme, réglages
-  d'opacité, **calage simple par 2 points** (échelle + translation ; rotation et 4 coins en
-  option si besoin), afficher/masquer.
-- Ensuite, tracer les plis avec les gestes existants par-dessus l'image.
-- **Fichiers** : `js/View2d.js` (dessiner l'image sous le modèle), `index.html` (entrée de
-  menu + input file), `js/Helper.js` (gestes de calage, distincts des gestes de pli).
-- **Critère d'acceptation** : calquer un diagramme papier et retracer ses plis sans taper
-  une seule commande.
-- **Estimation** : 2–3 jours.
-
-### P5 — Réactiver le menu « Plis de base »
-
-- Décommenter le menu dans `index.html` (templates déjà présents) et vérifier le
-  chargement de chacun (certaines entrées référencées, comme squash-fold, n'ont pas de
-  fichier dans `templates/`).
-- **Estimation** : 0,5 jour.
-
-### P6 — Confort 2D et guide utilisateur
-
-- Zoom molette + déplacement (pan) dans la vue 2D pour travailler sur les détails d'un
-  diagramme.
-- README : section « Reproduire un diagramme de livre en 10 gestes » (calque → tracé →
-  pli → m/v → pli-dépli pour marquer → retourner le modèle avec `ty 180`).
-- **Estimation** : 1–2 jours.
+Règle commune de fin de lot : la fonction cible ne demande **aucune commande console**, les
+tests existants passent, les nouveaux comportements sont testés et une PR séparée est ouverte
+depuis `master` après fusion du lot précédent — pas de PR empilées.
 
 ---
 
-## Jalons proposés (1 PR par jalon, tests Deno à l'appui)
+## Ce qui existe déjà (à réutiliser)
 
-| Jalon | Contenu | Démo |
+- **Gestes 2D/3D** (`js/Helper.js`) : plis par glisser, axe armé par clic sur un segment,
+  pliage d'une face ou d'un point, sélection de piles, double-clic point = `adjust`, tactile
+  et stylet.
+- **Timeline + undo/redo + snapshots** (`js/Command.js`, `js/Timeline.js`).
+- **Superposition** : `face.offset` est déjà utilisé par `View3d` et par l'export SVG ;
+  `order`/`offset` existent en console et `pickFaces3d()` sait déjà trouver les faces
+  superposées et les trier en profondeur.
+- **Persistance** (`js/ReadWrite.js`) : script texte natif et JSON FOLD en import/export,
+  exports SVG et diagrammes SVG par étape. **Le `.cp` n'est pas encore géré.**
+- **Flèches actuelles** (`js/Helper.js`, `js/View2d.js`) : flèches droites utilitaires pour
+  les previews et les segments ; pas encore de langage graphique de pliage proche d'Ori Studio.
+- **Templates de bases** dans `templates/`, mais leur menu est commenté dans `index.html`.
+- **Assignation M/V** en commandes (`mountain`/`valley`), avec pointillés en vue 2D.
+
+## Les manques à traiter
+
+1. **Côté mobile manuel** (`Helper.rotatePointIds`) : une étape de livre devrait être
+   « une ligne + un côté + un angle », pas une sélection de toutes les faces.
+2. **Angle et assignation peu directs** : angle seulement au glisser (`rotationLabel`),
+   clavier limité à undo/redo, labels 2D toujours visibles.
+3. **Superposition uniquement en console** : `order`/`offset` fonctionnent, mais la souris
+   ne permet pas encore de réordonner une pile de faces.
+4. **Pas d'import/export `.cp`** compatible Ori Studio dans `ReadWrite.js`.
+5. **Flèches utilitaires** : les previews et les exports SVG n'ont pas encore le style
+   courbe, lisible et homogène inspiré d'Ori Studio.
+6. **Finitions** : menu des bases commenté, navigation 2D et guide utilisateur à compléter.
+
+## Principes directeurs
+
+- **1 étape de diagramme = 1 geste à l'écran.**
+- La topologie papier 2D (`xf,yf`) reste la source de vérité pour le côté mobile, même en 3D.
+- Réutiliser `face.offset`, le picking de piles et les commandes existantes plutôt que créer
+  un second système de calques.
+- Le script texte natif reste le format maître pour l'état complet ; **`.cp` est un format
+  d'échange du patron à plat**, pas un conteneur pour la 3D, la timeline ou les flèches.
+- Un même générateur géométrique pour les flèches à l'écran et dans le SVG.
+
+---
+
+## Lots réalisables par l'agent
+
+### Lot 1 — Plier sans sélectionner les faces
+
+- Calculer le côté mobile par **flood fill dans la topologie 2D** depuis la face glissée,
+  sans traverser la ligne de l'axe. Les faces étant découpées le long des plis, cela donne
+  une rotation rigide cohérente sans correctif `adjust` pour les plis simples.
+- Surbrillance des faces mobiles pendant le glisser ; sélection manuelle conservée comme
+  surcharge lorsqu'une ou plusieurs faces sont déjà sélectionnées.
+- **Livrable agent** : méthode dans `Model.js`, intégration dans `Helper.js`, tests dans
+  `Model.test.ts` et `Helper.test.ts`, modèle de démonstration.
+- **Validation utilisateur** : plier plusieurs étapes d'un modèle du livre sans sélectionner
+  aucune face ni aucun point.
+- **Point de vigilance** : en 3D, toutes les épaisseurs du côté choisi bougent ensemble
+  (« plier toute la pile »), comportement à documenter.
+
+### Lot 2 — Angles exacts, M/V et vue épurée
+
+- Aimantation à 0 / ±45 / ±90 / ±135 / ±180 pendant le glisser ; Shift pour un angle libre.
+- Raccourcis `m`/`v` sur le segment survolé, avec second appui pour effacer l'assignation.
+- Respect de `model.labels` dans `View2d` pour masquer les numéros.
+- **Livrable agent** : modifications bornées de `Helper.js` et `View2d.js`, tests des angles,
+  des raccourcis et du rendu des labels.
+- **Validation utilisateur** : réaliser des plis à 90° et 180° et marquer vallée/montagne
+  sans ouvrir la console.
+
+### Lot 3 — Superposition des faces à la souris
+
+- **Proposition d'interaction à valider** : un mode **Calques** dans le menu Édition. Dans
+  ce mode, cliquer une pile sélectionne une face, puis un glisser vertical la fait monter ou
+  descendre dans la pile ; la molette peut offrir le même réglage. Hors de ce mode, tous les
+  gestes de pliage actuels restent inchangés.
+- Afficher le rang de la face survolée et surligner la pile concernée pour rendre l'ordre
+  visible avant validation.
+- Réutiliser `pickFaces3d()` et `face.offset` ; ajouter une opération de réordonnancement
+  dans `Model.js` et émettre une instruction enregistrée pour que timeline et undo/redo
+  continuent de fonctionner.
+- **Livrable agent** : geste souris, feedback visuel, opération de modèle, tests de picking
+  et de réordonnancement, vérification que l'export SVG utilise le nouvel ordre.
+- **Validation utilisateur** : changer plusieurs superpositions sur un modèle réel, sans
+  commande `order` ou `offset`, puis annuler/rétablir.
+
+### Lot 4 — Flèches esthétiques inspirées d'Ori Studio
+
+- Périmètre initial volontairement limité aux **flèches de pliage**, pas à une reprise
+  complète de l'atelier de diagrammes d'Ori Studio.
+- Langage visuel cible : traits fins et homogènes, **courbes souples**, pointes triangulaires
+  pleines, variantes vallée/montagne et pli-dépli, lignes de pli coordonnées. Les flèches
+  restent attachées au papier et à l'axe concerné.
+- Créer un petit module géométrique partagé, par exemple `js/Arrow.js`, utilisé à la fois
+  par la preview de `Helper.js` et par l'export SVG de `ReadWrite.js`.
+- Première version : flèche de pliage courante à l'écran et dans le SVG ; variante pli-dépli
+  dans un incrément suivant si le besoin est confirmé.
+- **Hors périmètre initial** : callouts, close-ups, fenêtres X-ray, divisions égales et mise
+  en page complète de livre.
+- **Livrable agent** : générateur de courbes/pointes, intégration écran + SVG, tests de
+  géométrie et de sortie SVG vectorielle.
+- **Validation utilisateur** : revue visuelle du style et de la lisibilité sur deux ou trois
+  étapes du livre.
+
+### Lot 5 — Import/export `.cp` compatible Ori Studio
+
+- Ajouter la lecture et l'écriture `.cp` dans `ReadWrite.js`, avec entrées dans le menu
+  Fichier et extension acceptée par le sélecteur de fichiers.
+- Définir le dialecte cible à partir de **fichiers `.cp` réellement exportés par Ori Studio
+  ou Oriedita** : coordonnées 2D, bords, montagne, vallée et plis non assignés. À l'import,
+  reconstruire un modèle plat et recalculer les faces si le fichier ne les contient pas.
+- Conserver le FOLD existant ; le `.cp` devient un échange supplémentaire, pas un remplacement.
+- **Limites explicites** : `.cp` ne conserve ni état 3D plié, ni offsets de calques, ni
+  timeline, ni flèches. Le script natif reste le format maître pour ces informations.
+- **Livrable agent** : parseur/sérialiseur, commandes et menu, fixtures de référence, tests
+  d'import, d'export et d'aller-retour géométrie + assignations.
+- **Validation utilisateur** : ouvrir dans Ori Studio un `.cp` produit par OriSim3D et
+  rouvrir dans OriSim3D un petit `.cp` produit par Ori Studio.
+- **Fixture utile** : un petit fichier `.cp` exporté d'Ori Studio contenant au moins un bord,
+  une montagne et une vallée.
+
+### Lot 6 — Finitions et guide de création
+
+- Réactiver le menu « Plis de base » après vérification de chaque fichier de `templates/`.
+- Ajouter zoom molette et déplacement dans la vue 2D si le besoin se confirme sur des
+  patrons denses.
+- README : « Reproduire un diagramme du livre papier » — tracer, plier, M/V, régler les
+  calques, exporter `.cp`/SVG. **Aucune étape de calque image.**
+- **Livrable agent** : petites PR séparées, tests de chargement des templates et guide à jour.
+
+---
+
+## Ordre proposé
+
+| Ordre | Lot | Résultat démontrable |
 |---|---|---|
-| **A — Plier sans sélectionner** | P1 + P2 + P3 | Un modèle simple plié uniquement à la souris, angles exacts, M/V au clavier |
-| **B — Calquer un diagramme** | P4 + P5 | Un diagramme papier calqué, retracé et plié |
-| **C — Confort** | P6 | Navigation 2D + guide README |
+| 1 | Pliage direct | Plier sans sélection, avec preview du côté mobile |
+| 2 | Angles et M/V | Saisie rapide et précise sans console |
+| 3 | Superposition souris | Réordonner une pile à la souris, avec undo et export |
+| 4 | Flèches Ori Studio | Flèches courbes homogènes à l'écran et en SVG |
+| 5 | Interop `.cp` | Échange de patrons à plat avec Ori Studio |
+| 6 | Finitions | Bases accessibles et guide complet |
 
-## Hors scope volontaire (simplicité)
+Les lots 4 et 5 sont indépendants et peuvent être intervertis selon ta priorité. Chaque lot
+fait l'objet d'une PR autonome avec tests ; je peux les prendre en charge successivement sur
+ta demande.
 
-Solveur de collapse automatique, reverse-fold (déjà retiré), nouveau format de fichier,
-keyframes, framework ou build step, export vidéo, gestion complète de l'ordre des calques.
+## Hors scope volontaire
+
+- **Calque image ou scan dans l'application** : supprimé du plan, le livre papier suffit.
+- Solveur automatique de collapse, collisions ou ordre physique des calques.
+- Reverse-fold, nouveau format maître, keyframes, framework ou build step, export vidéo.
+- Reproduction complète de toutes les fonctionnalités de diagrammes d'Ori Studio.
 
 ## Points de vigilance
 
-- **Ne pas casser les gestes existants** : `test/Helper.test.ts` est déjà très fourni ;
-  ajouter des tests plutôt que modifier les existants.
-- Le calcul de côté se fait **en 2D (`xf,yf`)**, même pour un glisser en vue 3D.
-- Performances négligeables (quelques centaines de faces).
+- Ne pas casser les gestes existants : `test/Helper.test.ts` est déjà très fourni ; ajouter
+  des tests plutôt que réécrire les anciens.
+- Le mode Calques ne doit pas modifier les gestes de pliage hors de son activation.
+- Le calcul du côté mobile reste en 2D (`xf,yf`), même pour un glisser en vue 3D.
+- `.cp` et FOLD doivent avoir des limites documentées pour éviter les pertes silencieuses
+  d'information lors des allers-retours.
+- Performances négligeables pour des modèles de quelques centaines de faces.
 
 ## Prochaine action proposée
 
-Implémenter **P1** (côté mobile automatique + surbrillance + tests) sur une branche
-dédiée, puis ouvrir une PR pour le Jalon A complet (P1 + P2 + P3).
+Après validation de l'interaction des calques et du périmètre des flèches, commencer par le
+**Lot 1** (ou par le Lot 3/4 si tu préfères traiter d'abord ces manques), avec code, tests,
+démo et PR draft.
