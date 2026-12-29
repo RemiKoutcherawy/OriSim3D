@@ -406,6 +406,13 @@ describe("ReadWrite", () => {
         assertEquals(ReadWrite.modelToCp(auxiliary).startsWith('4 '), true);
     });
 
+    it('modelToCp rounds the floating point noise of the coordinates', () => {
+        const model = new Model().init(200, 200);
+        Object.assign(model.points[0], {xf: -200.0000000000001, yf: -1e-14});
+        Object.assign(model.points[1], {xf: 82.84271247461902, yf: 199.99999999999977});
+        assertEquals(ReadWrite.modelToCp(model).split('\n')[0], '1 -200.0 0.0 82.84271247 200.0');
+    });
+
     it('modelToCp writes the borders and the folds of a model made here, without any mark', () => {
         const model = new Model().init(200, 200);
         model.splitCross2d(model.points[0], model.points[1]);

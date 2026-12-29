@@ -39,12 +39,6 @@
     #runBtn:hover{background:#eef1f4}
     #runBtn[aria-pressed="true"] .play,#runBtn[aria-pressed="false"] .pause{display:none}
     #timelineBar{position:absolute;top:8px;left:192px;z-index:10;display:flex;align-items:center;gap:8px;padding:6px 10px;background:#f6f8fa;border:1px solid black;border-radius:6px}
-    #assignBar{position:absolute;top:54px;left:54px;z-index:9;display:flex;gap:4px}
-    #assignBar button{min-width:38px;height:38px;padding:0 10px;font:14px sans-serif;color:#1f2328;background:#f6f8fa;border:1px solid black;border-radius:6px;cursor:pointer}
-    #assignBar button:hover{background:#eef1f4}
-    #assignBar button[aria-pressed="true"]{background:#1f2328;color:#fff}
-    /* Wide screens: on the toolbar row, clear of the paper */
-    @media (min-width:880px){#assignBar{top:8px;left:605px}}
     #timeline{width:clamp(80px,calc(100vw - 300px),320px)}
     #timelineLabel{font:14px sans-serif;min-width:3.5em}
     #burger span{display:block;width:22px;height:2px;margin:4px 0;background:#1f2328;transition:.15s}
@@ -94,12 +88,6 @@
   <input type="range" id="timeline" min="0" max="0" value="0" aria-label="Étapes">
   <span id="timelineLabel">0/0</span>
 </div>
-<div id="assignBar">
-  <button type="button" data-assign="M" title="Marquer le pli en montagne (touche M)">M</button>
-  <button type="button" data-assign="V" title="Marquer le pli en vallée (touche V)">V</button>
-  <button type="button" data-assign="U" title="Effacer la marque du pli">Effacer</button>
-  <button type="button" id="freeAngleBtn" aria-pressed="false" title="Plier sans aimantation (touche Maj pendant le glisser)">Angle libre</button>
-</div>
 <nav id="nav">
   <details name="nav-menu">
     <summary>Plis de base<span class="chev">›</span></summary>
@@ -135,6 +123,7 @@
       <button type="button" data-load="exportSvg">Exporter SVG</button>
       <button type="button" data-load="exportDiagrams">Exporter diagrammes (SVG)</button>
       <button type="button" data-load="exportFold">Exporter FOLD</button>
+      <button type="button" data-load="exportCp">Exporter CP</button>
     </details>
   </details>
 </nav>
@@ -293,6 +282,7 @@ t 100 fit
 <template id="exportInstructions">instructions</template>
 <template id="exportSvg">svg</template>
 <template id="exportFold">fold</template>
+<template id="exportCp">cp</template>
 <template id="exportDiagrams">diagrams</template>
 <template id="undo">undo</template>
 <template id="redo">redo</template>
@@ -301,20 +291,7 @@ t 100 fit
 
 <!-- Inline models -->
 <template id="test">
-  // Triangle base
   d 200 200
-  by2d p0 p2 by2d p1 p3
-  c2d p0 p1 c2d p1 p2
-  t 1000 r s5 -180 p8 r s6 180 p7 r s13 -180 p5 p2 p3
-  t 500 fit
-  check
-  // Square base
-  d 200 200
-  by2d p0 p2 by2d p1 p3
-  c2d p0 p1 c2d p1 p2
-  t 1000  r s15 -180 p3 r s11 -180 p1 r s7 180 p2 p5 p7
-  t 500 fit
-  check
 </template>
 
 <template id="plane">
@@ -563,6 +540,10 @@ class Point {
 
 
 
+// Line of each crease assignment, in screen pixels; any other crease is a thin solid line
+const STYLES = {B: {width: 2, dash: []}, V: {width: 1.5, dash: [9, 5]}, M: {width: 1.5, dash: [12, 4, 2, 4]}};
+const UNMARKED = {width: 0.75, dash: []};
+
 class Segment {
 
     constructor(p1, p2, type) {
@@ -572,6 +553,21 @@ class Segment {
         this.select = false;
         // FOLD crease assignment: M mountain, V valley, B boundary, F flat, U unassigned
         this.assignment = type || 'U';
+    }
+
+    // Stroke a crease from x1,y1 to x2,y2 with the line of its assignment, the same in both views.
+    // `unit` is the size of a screen pixel in the units of the context.
+    static stroke(context, segment, x1, y1, x2, y2, {color = 'black', width, unit = 1} = {}) {
+        const style = STYLES[segment.assignment] ?? UNMARKED;
+        context.strokeStyle = color;
+        context.lineWidth = (width ?? style.width) * unit;
+        context.lineCap = 'butt';
+        context.setLineDash(style.dash.map((length) => length * unit));
+        context.beginPath();
+        context.moveTo(x1, y1);
+        context.lineTo(x2, y2);
+        context.stroke();
+        context.setLineDash([]);
     }
 
     // 2d distance from Segment to Point
@@ -1039,8 +1035,8 @@ class Model {
         const p2 = new Point(width, height, width, height, 0);
         const p3 = new Point(-width, height, -width, height, 0);
         this.points.push(p0, p1, p2, p3);
-        // 4 segments
-        this.segments.push(new Segment(p0, p1), new Segment(p1, p2), new Segment(p2, p3), new Segment(p3, p0));
+        // 4 segments, borders of the paper
+        this.segments.push(...[[p0, p1], [p1, p2], [p2, p3], [p3, p0]].map(([a, b]) => new Segment(a, b, 'B')));
         // 1 face
         this.faces.push(new Face([p0, p1, p2, p3]));
         // State run
@@ -1839,6 +1835,14 @@ class Model {
         return [nx / len, ny / len, nz / len];
     }
 
+    static layerDepth(face) {
+        const n = Model.normal(face);
+        const offset = face.offset ?? 0;
+        let z = 0;
+        for (const p of face.points) z += p.z + offset * n[2];
+        return z / face.points.length;
+    }
+
     // Compute dihedral angle in degrees between two faces
     static dihedralAngle(face1, face2) {
         const n1 = Model.normal(face1);
@@ -1850,8 +1854,8 @@ class Model {
     // Signed dihedral angle in degrees between two faces sharing edge [a, b], in the
     // FOLD edges_foldAngle convention: 0 flat, negative Mountain, positive Valley.
     // The shared edge is oriented by face1's own vertex winding (n1 x n2 is parallel
-    // to that edge, so its projection on the edge direction gives sin(angle) with a
-    // sign consistent with which way face2 folds relative to face1).
+    // to that edge, so its projection on the edge direction gives -sin(angle): a valley
+    // turns the front faces, the side of the normals, towards each other).
     static signedDihedralAngle(face1, face2, a, b) {
         const edgeDir = Model.#edgeDirection(face1, a, b);
         if (!edgeDir) return 0;
@@ -1864,7 +1868,13 @@ class Model {
         ];
         const sin = cross[0] * edgeDir.x + cross[1] * edgeDir.y + cross[2] * edgeDir.z;
         const cos = n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2];
-        return Math.round(Math.atan2(sin, cos) * 180 / Math.PI);
+        return Math.round(Math.atan2(-sin, cos) * 180 / Math.PI) || 0; // no -0
+    }
+
+    // Signed angle of a crease, 0 on a border
+    foldAngle(segment) {
+        const faces = Model.incidentFaces(this, segment);
+        return faces.length === 2 ? Model.signedDihedralAngle(faces[0], faces[1], segment.p1, segment.p2) : 0;
     }
 
     // Unit direction of edge [a, b] as traversed by face's own vertex loop (a, b in either order)
@@ -2020,6 +2030,89 @@ class Interpolator {
 // 105
 
 
+// An arrow is {x1, y1, x2, y2, mountain, straight, color, width, headLength, headWidth}: a mountain
+// fold bends to the other side and is hollow, a crease is straight as the paper stays flat.
+class Arrow {
+    static FOLD_COLOR = '#e6a817';
+
+    // Screen arrow of a 3d fold {from, over, to} (see Command.foldArrows). `project` gives
+    // the drawing position of a 3d point, z growing towards the viewer: paper passing in
+    // front is a valley fold as seen from here, paper passing behind a mountain fold.
+    static project(fold, project, options = {}) {
+        const [from, over, to] = [fold.from, fold.over, fold.to].map((p) => project(p));
+        const mountain = over.z < (from.z + to.z) / 2;
+        return {x1: from.x, y1: from.y, x2: to.x, y2: to.y, mountain, color: Arrow.FOLD_COLOR, ...options};
+    }
+
+    // Closed outline of the shaft and the head; null for a zero-length arrow. The points follow
+    // one side of the shaft (start, control, end), the head, then the other side backwards.
+    // `tangent` is the unit direction of the tip.
+    static shape({
+        x1, y1, x2, y2, mountain = false, straight = false,
+        color = '#111', width = 2, headLength = 18, headWidth = 12,
+    }) {
+        const dx = x2 - x1, dy = y2 - y1;
+        const length = Math.hypot(dx, dy);
+        if (length < 1e-9) return null;
+        const bend = straight ? 0 : mountain ? -0.18 : 0.18;
+        const cx = (x1 + x2) / 2 - dy * bend, cy = (y1 + y2) / 2 + dx * bend;
+        // Unit tangents at the start and at the tip, both at the same distance from the control point
+        const arm = Math.hypot(x2 - cx, y2 - cy);
+        const sx = (cx - x1) / arm, sy = (cy - y1) / arm;
+        const tx = (x2 - cx) / arm, ty = (y2 - cy) / arm;
+        const headL = Math.min(headLength, length * 0.45);
+        const half = Math.min(headWidth, headL * 1.2) / 2;
+        const bx = x2 - tx * headL, by = y2 - ty * headL;
+        // A filled shaft has no thickness of its own, only the one of the stroke
+        const shaft = mountain ? half * 0.45 : 0;
+        const miter = shaft / (1 + sx * tx + sy * ty);
+        const side = (sign) => [
+            [x1 - sign * sy * shaft, y1 + sign * sx * shaft],
+            [cx - sign * (sy + ty) * miter, cy + sign * (sx + tx) * miter],
+            [bx - sign * ty * shaft, by + sign * tx * shaft],
+            [bx - sign * ty * half, by + sign * tx * half],
+        ];
+        const points = [...side(1), [x2, y2], ...side(-1).reverse()];
+        return {points, tangent: [tx, ty], color, width, fill: mountain ? '#fff' : color};
+    }
+
+    static draw(context, arrow) {
+        const shape = Arrow.shape(arrow);
+        if (!shape) return;
+        const [start, control, end, ...rest] = shape.points;
+        const [backStart, backControl] = [rest.at(-1), rest.at(-2)];
+        context.strokeStyle = shape.color;
+        context.fillStyle = shape.fill;
+        context.lineWidth = shape.width;
+        context.lineCap = context.lineJoin = 'round';
+        context.beginPath();
+        context.moveTo(...start);
+        context.quadraticCurveTo(...control, ...end);
+        rest.slice(0, -2).forEach((point) => context.lineTo(...point));
+        context.quadraticCurveTo(...backControl, ...backStart);
+        context.closePath();
+        context.fill();
+        context.stroke();
+    }
+
+    static svg(arrow) {
+        const shape = Arrow.shape(arrow);
+        if (!shape) return '';
+        const [start, control, end, ...rest] = shape.points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`);
+        const d = `M${start} Q${control} ${end} L${rest.slice(0, -2).join(' ')} Q${rest.slice(-2).join(' ')} Z`;
+        return `<path d="${d}" fill="${shape.fill}" stroke="${shape.color}" stroke-width="${shape.width}" stroke-linejoin="round"/>`;
+    }
+
+    // The control points are a little outside the curve: the bounds are slightly generous
+    static bounds(arrow) {
+        const shape = Arrow.shape(arrow);
+        if (!shape) return null;
+        const xs = shape.points.map(([x]) => x), ys = shape.points.map(([, y]) => y);
+        return {xMin: Math.min(...xs), xMax: Math.max(...xs), yMin: Math.min(...ys), yMax: Math.max(...ys)};
+    }
+}
+
+
 // Input and Output
 
 // JSON.parse reviver for FOLD files: `this` is the object node currently being
@@ -2040,13 +2133,116 @@ function reviverFold(key, value) {
     }
 }
 
+// Line types of the .cp format; any other crease is an auxiliary line, type 4
+const CP_ASSIGNMENTS = {1: 'B', 2: 'M', 3: 'V'};
+const CP_TYPES = {B: 1, M: 2, V: 3, F: 4};
+
+// The mark when there is one. Otherwise an edge with a single face is a border, and a fold
+// in progress gives its side. Once flat (180°) the side is lost: the crease stays auxiliary
+// unless it was marked, by hand or while folding (see Command.markFolds).
+function cpType(model, segment) {
+    const type = CP_TYPES[segment.assignment];
+    if (type) return type;
+    const faces = Model.incidentFaces(model, segment);
+    if (faces.length === 1) return CP_TYPES.B;
+    if (faces.length !== 2) return 4;
+    const angle = Model.signedDihedralAngle(faces[0], faces[1], segment.p1, segment.p2);
+    if (Math.abs(angle) < 1 || Math.abs(angle) > 179) return 4;
+    return angle < 0 ? CP_TYPES.M : CP_TYPES.V;
+}
+
+function parseCpLine(line) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) return null;
+    const tokens = trimmed.split(/\s+/);
+    if (tokens.length < 5) return null;
+    const type = Number(tokens[0]);
+    const coordinates = tokens.slice(1, 5).map(Number);
+    if (!Number.isInteger(type) || coordinates.some((value) => !Number.isFinite(value))) return null;
+    const [x1, y1, x2, y2] = coordinates;
+    return {type, x1, y1, x2, y2};
+}
+
+// Rounded: the intersections of creases carry floating point noise, 200.0000000000001 for 200
+function cpNumber(value) {
+    const rounded = Number(value.toFixed(8)) + 0; // no -0
+    return Number.isInteger(rounded) ? rounded.toFixed(1) : String(rounded);
+}
+
+function cpSplitEndpoints(model, segment) {
+    const dx = segment.p2.xf - segment.p1.xf;
+    const dy = segment.p2.yf - segment.p1.yf;
+    const length = Math.hypot(dx, dy);
+    if (!length) return [segment.p1, segment.p2];
+    const ux = dx / length;
+    const uy = dy / length;
+    const creases = model.segments.filter((candidate) => candidate.assignment !== 'B');
+    const group = [segment];
+    const used = new Set([segment]);
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (const candidate of creases) {
+            if (used.has(candidate)) continue;
+            const cdx = candidate.p2.xf - candidate.p1.xf;
+            const cdy = candidate.p2.yf - candidate.p1.yf;
+            const candidateLength = Math.hypot(cdx, cdy);
+            if (!candidateLength) continue;
+            const cross = Math.abs(dx * cdy - dy * cdx) / (length * candidateLength);
+            const distance = Math.abs(dx * (candidate.p1.yf - segment.p1.yf)
+                - dy * (candidate.p1.xf - segment.p1.xf)) / length;
+            if (cross > 1e-6 || distance > 1e-6) continue;
+            const connected = group.some((member) => [member.p1, member.p2].includes(candidate.p1)
+                || [member.p1, member.p2].includes(candidate.p2));
+            if (!connected) continue;
+            used.add(candidate);
+            group.push(candidate);
+            changed = true;
+        }
+    }
+    const start = {point: segment.p1, t: 0};
+    const projected = group.flatMap((member) => [member.p1, member.p2]).map((point) => ({
+        point,
+        t: ux * (point.xf - segment.p1.xf) + uy * (point.yf - segment.p1.yf),
+    }));
+    const first = projected.reduce((a, b) => a.t < b.t ? a : b, start);
+    const last = projected.reduce((a, b) => a.t > b.t ? a : b, start);
+    return [first.point, last.point];
+}
+
+function cpSegmentRatio(point, a, b) {
+    const dx = b.xf - a.xf;
+    const dy = b.yf - a.yf;
+    const length2 = dx * dx + dy * dy;
+    if (!length2) return null;
+    const t = ((point.xf - a.xf) * dx + (point.yf - a.yf) * dy) / length2;
+    if (t <= 1e-9 || t >= 1 - 1e-9) return null;
+    const distance = Math.abs(dx * (point.yf - a.yf) - dy * (point.xf - a.xf)) / Math.sqrt(length2);
+    return distance <= 1e-6 ? t : null;
+}
+
+function expandCpFace(model, face) {
+    const expanded = [];
+    for (let i = 0; i < face.points.length; i++) {
+        const a = face.points[i];
+        const b = face.points[(i + 1) % face.points.length];
+        expanded.push(a);
+        const intermediates = model.points.flatMap((point) => {
+            const t = cpSegmentRatio(point, a, b);
+            return t === null ? [] : [{point, t}];
+        }).sort((a, b) => a.t - b.t);
+        for (const entry of intermediates) expanded.push(entry.point);
+    }
+    face.points = expanded.filter((point, i) => i === 0 || point !== expanded[i - 1]);
+}
+
 class ReadWrite {
 
     static chooseFile() {
         return new Promise((resolve) => {
             const input = document.createElement('input');
             input.type = 'file';
-            input.accept = '.txt,text/plain';
+            input.accept = '.txt,.fold,.cp,text/plain,application/json';
             input.onchange = (e) => {
                 resolve(/** @type {HTMLInputElement} */ (e.target).files?.[0] || null);
             };
@@ -2056,26 +2252,42 @@ class ReadWrite {
         });
     }
 
-    // Load a command script or a FOLD JSON into an existing Command
+    static loadModel(command, loaded, format) {
+        const keep = {
+            labels: command.model.labels,
+            textures: command.model.textures,
+            lines: command.model.lines,
+            snap: command.model.snap,
+        };
+        Object.assign(command.model, loaded, keep);
+        command.reset();
+        // No instruction will follow: ask for the 3d buffers of the new model
+        command.changed = true;
+        ReadWrite.syncCommandArea(command, '');
+        return format;
+    }
+
+    static isCpText(text) {
+        const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter((line) => line && !line.startsWith('#') && !line.startsWith('//'));
+        return lines.length > 0 && /^\d+\s/.test(lines[0]) && lines.some((line) => parseCpLine(line));
+    }
+
     static loadText(command, text) {
         const trimmed = String(text ?? '').replace(/^\uFEFF/, '').trim();
         if (!trimmed) return 'empty';
+        let fold = null;
         if (trimmed.startsWith('{')) {
             try {
-                const loaded = ReadWrite.jsonFoldToModel(trimmed);
-                const keep = {
-                    labels: command.model.labels,
-                    textures: command.model.textures,
-                    lines: command.model.lines,
-                    snap: command.model.snap,
-                };
-                Object.assign(command.model, loaded, keep);
-                command.reset();
-                ReadWrite.syncCommandArea(command, '');
-                return 'fold';
+                fold = ReadWrite.jsonFoldToModel(trimmed);
             } catch {
-                // Fall through and treat as a command script
+                fold = null;
             }
+        }
+        if (fold) return ReadWrite.loadModel(command, fold, 'fold');
+        if (ReadWrite.isCpText(trimmed)) {
+            return ReadWrite.loadModel(command, ReadWrite.cpToModel(trimmed), 'cp');
         }
         command.reset();
         const area = command.commandArea;
@@ -2084,6 +2296,75 @@ class ReadWrite {
         command.commandArea = area;
         ReadWrite.syncCommandArea(command, trimmed);
         return 'script';
+    }
+
+    static cpToModel(text) {
+        const model = new Model();
+        const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).map(parseCpLine).filter(Boolean);
+        if (!lines.length) return model;
+        const xs = lines.flatMap((line) => [line.x1, line.x2]);
+        const ys = lines.flatMap((line) => [line.y1, line.y2]);
+        const min = (values) => values.reduce((a, b) => Math.min(a, b), Infinity);
+        const max = (values) => values.reduce((a, b) => Math.max(a, b), -Infinity);
+        const xMin = min(xs), yMin = min(ys);
+        const ratio = Math.max(max(xs) - xMin, max(ys) - yMin) / 400 || 1;
+        // Scaled first, so that addPoint() merges ends that differ only by rounding noise
+        // with the same tolerance whatever the size of the file
+        const point = (x, y) => {
+            const xf = (x - xMin) / ratio - 200, yf = (y - yMin) / ratio - 200;
+            return model.addPoint(xf, yf, xf, yf, 0);
+        };
+        for (const line of lines) {
+            const p1 = point(line.x1, line.y1);
+            const p2 = point(line.x2, line.y2);
+            if (p1 === p2) continue;
+            model.addSegment(p1, p2).assignment = CP_ASSIGNMENTS[line.type] ?? 'F';
+        }
+        ReadWrite.rebuildCpFaces(model);
+        return model;
+    }
+
+    static rebuildCpFaces(model) {
+        const addFace = model.addFace;
+        model.addFace = (points) => {
+            const existing = model.getFace(points);
+            if (existing) return existing;
+            const face = new Face(points);
+            model.faces.push(face);
+            return face;
+        };
+        try {
+            const boundary = model.segments.filter((segment) => segment.assignment === 'B');
+            if (boundary.length >= 3) {
+                const first = boundary[0];
+                const loop = [first.p1, first.p2];
+                const used = new Set([first]);
+                let current = first.p2;
+                while (used.size < boundary.length && current !== loop[0]) {
+                    const next = boundary.find((segment) => !used.has(segment)
+                        && (segment.p1 === current || segment.p2 === current));
+                    if (!next) break;
+                    used.add(next);
+                    current = next.p1 === current ? next.p2 : next.p1;
+                    if (current !== loop[0]) loop.push(current);
+                }
+                if (current === loop[0] && used.size === boundary.length && loop.length >= 3) {
+                    // Counterclockwise, whatever the order of the lines: the front towards the viewer
+                    const area = loop.reduce((sum, p, i) => {
+                        const next = loop[(i + 1) % loop.length];
+                        return sum + p.xf * next.yf - next.xf * p.yf;
+                    }, 0);
+                    model.addFace(area < 0 ? loop.reverse() : loop);
+                }
+            }
+            for (const segment of model.segments.filter((candidate) => candidate.assignment !== 'B')) {
+                const [start, end] = cpSplitEndpoints(model, segment);
+                model.splitAllFacesBySegment2d(start, end);
+            }
+        } finally {
+            model.addFace = addFace;
+        }
+        for (const face of model.faces) expandCpFace(model, face);
     }
 
     // Push loaded text into the command area: a textarea (tests / old console)
@@ -2121,6 +2402,20 @@ class ReadWrite {
         return json;
     }
 
+    static modelToCp(model) {
+        const lines = model.segments.map((segment) => {
+            return `${cpType(model, segment)} ${cpNumber(segment.p1.xf)} ${cpNumber(segment.p1.yf)} ${cpNumber(segment.p2.xf)} ${cpNumber(segment.p2.yf)}`;
+        });
+        return lines.length ? `${lines.join('\n')}\n` : '';
+    }
+
+    static async writeCp(model, filename = 'OriSim3d.cp') {
+        const text = ReadWrite.modelToCp(model);
+        if (!filename.endsWith('.cp')) filename = `${filename}.cp`;
+        await ReadWrite.saveTextFile(text, filename, 'text/plain');
+        return text;
+    }
+
     // Save text content to disk: a real file under Deno, or a browser download otherwise.
     static async saveTextFile(text, filename, mimeType) {
         if (typeof Deno !== "undefined") {
@@ -2156,12 +2451,7 @@ class ReadWrite {
     // (the same offset View3d applies per-vertex when rendering), so faces
     // reordered by the order/offset commands sort correctly here too.
     static svgFaceDepth(face) {
-        const n = Model.normal(face);
-        let z = 0;
-        for (const p of face.points) {
-            z += p.z + face.offset * n[2];
-        }
-        return z / face.points.length;
+        return Model.layerDepth(face);
     }
 
     // Pure render of the current xCanvas/yCanvas projection to SVG polygons+lines and their
@@ -2169,7 +2459,8 @@ class ReadWrite {
     /**
      * @param {import('./Model.js').Model} model
      */
-    static buildSVG(model) {
+    static buildSVG(model, ...args) {
+        const arrows = [args[0] ?? []].flat();
         let xMin = Infinity, yMin = Infinity, xMax = -Infinity, yMax = -Infinity;
         for (const p of model.points) {
             if (p.xCanvas == null || p.yCanvas == null) continue;
@@ -2177,6 +2468,14 @@ class ReadWrite {
             yMin = Math.min(yMin, p.yCanvas);
             xMax = Math.max(xMax, p.xCanvas);
             yMax = Math.max(yMax, p.yCanvas);
+        }
+        for (const arrow of arrows) {
+            const arrowBounds = Arrow.bounds(arrow);
+            if (!arrowBounds) continue;
+            xMin = Math.min(xMin, arrowBounds.xMin);
+            yMin = Math.min(yMin, arrowBounds.yMin);
+            xMax = Math.max(xMax, arrowBounds.xMax);
+            yMax = Math.max(yMax, arrowBounds.yMax);
         }
         if (!Number.isFinite(xMin)) {
             throw new Error('buildSVG: no projected canvas coordinates (set xCanvas/yCanvas first)');
@@ -2202,7 +2501,11 @@ class ReadWrite {
             const y2 = (s.p2.yCanvas - yMin + pad).toFixed(2);
             return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
         }).filter(Boolean).join('\n  ');
-        return {width, height, content: `${polygons}\n  ${lines}`};
+        const arrowContent = arrows.map((arrow) => Arrow.svg(arrow)).filter(Boolean).join('\n  ');
+        const arrowGroup = arrowContent
+            ? `\n  <g transform="translate(${(pad - xMin).toFixed(2)},${(pad - yMin).toFixed(2)})">\n  ${arrowContent}\n  </g>` : '';
+        const content = `${polygons}\n  ${lines}${arrowGroup}`;
+        return {width, height, content};
     }
 
     // Export current 3D view as SVG (projected xCanvas, yCanvas faces and edges)
@@ -2210,8 +2513,8 @@ class ReadWrite {
      * @param {import('./Model.js').Model} model
      * @param {string} [filename]
      */
-    static async writeSVG(model, filename = 'OriSim3d.svg') {
-        const {width, height, content} = ReadWrite.buildSVG(model);
+    static async writeSVG(model, filename = 'OriSim3d.svg', ...args) {
+        const {width, height, content} = ReadWrite.buildSVG(model, args[0]);
         const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width.toFixed(2)}" height="${height.toFixed(2)}" viewBox="0 0 ${width.toFixed(2)} ${height.toFixed(2)}" fill="none" stroke="#111" stroke-width="1">
   ${content}
@@ -2234,13 +2537,25 @@ class ReadWrite {
     // Lay out a sequence of Model snapshots as a grid of 3D-view SVG cells, one cell per step:
     // reuses buildSVG (the same renderer as writeSVG) so both stay in sync, including the
     // same front/back blue/yellow face tinting.
-    static diagramsToSVG(models, {cols = 4, cellSize = 220, pad = 12} = {}) {
+    // folds[i] lists the 3d folds to draw as arrows on models[i], see Command.nextFolds().
+    /**
+     * @param {import('./Model.js').Model[]} models
+     * @param {{cols?: number, cellSize?: number, pad?: number, folds?: object[][]}} [options]
+     */
+    static diagramsToSVG(models, {cols = 4, cellSize = 220, pad = 12, folds = []} = {}) {
         const rows = Math.max(1, Math.ceil(models.length / cols));
         const width = cols * cellSize;
         const height = rows * cellSize;
         const cells = models.map((model, i) => {
             ReadWrite.projectOrtho(model);
-            const {width: w, height: h, content} = ReadWrite.buildSVG(model);
+            // Arrows keep the same size on the page whatever the scale of the cell
+            const {xMin, yMin, xMax, yMax} = model.get3DBounds();
+            const unit = Math.max(xMax - xMin, yMax - yMin, 1) / (cellSize - 2 * pad);
+            const arrows = (folds[i] ?? []).map((fold) => Arrow.project(fold, (p) => ({x: p.x, y: -p.y, z: p.z}),
+                {width: 1.5 * unit, headLength: 12 * unit, headWidth: 9 * unit}))
+                // Seen edge-on, a small move would only leave an arrow head
+                .filter((a) => Math.hypot(a.x2 - a.x1, a.y2 - a.y1) > a.headLength);
+            const {width: w, height: h, content} = ReadWrite.buildSVG(model, arrows);
             const scale = (cellSize - 2 * pad) / Math.max(w, h);
             const col = i % cols, row = Math.floor(i / cols);
             const ox = col * cellSize + (cellSize - w * scale) / 2;
@@ -2257,8 +2572,8 @@ class ReadWrite {
 
     // Export a sequence of Model snapshots (one per folding instruction) as a single SVG:
     // one 3D-view diagram per step, the same rendering writeSVG uses for the live view.
-    static async writeDiagrams(models, filename = 'OriSim3d-diagrams.svg') {
-        const svg = ReadWrite.diagramsToSVG(models);
+    static async writeDiagrams(models, filename = 'OriSim3d-diagrams.svg', folds = []) {
+        const svg = ReadWrite.diagramsToSVG(models, {folds});
         if (!filename.endsWith('.svg')) filename = `${filename}.svg`;
         await ReadWrite.saveTextFile(svg, filename, 'image/svg+xml');
         return svg;
@@ -2422,6 +2737,8 @@ class Command {
     tni = 1;
     // Rotation axes of the current animated line, frozen at its start (Segment -> {p1, p2})
     frozenAxes = new Map();
+    // Side taken by the creases during the current line (Segment -> 'M' or 'V'), see observeFolds()
+    folds = new Map();
     // Interpolator used in anim() to map tn (time normalized) to tni (time interpolated)
     interpolator = Interpolator.LinearInterpolator;
     // Animation
@@ -2456,6 +2773,7 @@ class Command {
         this.tpi = 0;
         this.tni = 1;
         this.frozenAxes.clear();
+        this.folds.clear();
         this.model.state = State.run;
     }
     get first() {
@@ -2466,6 +2784,54 @@ class Command {
     }
     steps() {
         return this.snapshots.slice(1, this.cursor + 1).map((json) => Model.deserialize(json));
+    }
+
+    // For each model of steps(), the folds leading to the next one: as in a book, a diagram
+    // shows the paper before the fold and the arrow says what to do
+    nextFolds() {
+        return this.steps().map((_, i) => i + 2 <= this.cursor ? this.foldArrows(i + 2) : []);
+    }
+
+    // Arrows of step k, one per rotation: where the edge farthest from the axis starts, is
+    // halfway and lands, in 3d. Rotations of the same paper follow one another.
+    // Read from the history, so they follow undo and loaded scripts.
+    foldArrows(k = this.cursor) {
+        const tokens = this.instructions[k - 1]?.split(/\s+/) ?? [];
+        if (!tokens.some((token) => token === 'r' || token === 'rotate')) return [];
+        const before = Model.deserialize(this.snapshots[k - 1]);
+        const after = Model.deserialize(this.snapshots[k]);
+        const mean = (points) => {
+            const sum = points.reduce((a, p) => ({x: a.x + p.x, y: a.y + p.y, z: a.z + p.z}), {x: 0, y: 0, z: 0});
+            return new Vector3(sum.x / points.length, sum.y / points.length, sum.z / points.length);
+        };
+        // Axes as they are at the start of the line, see freezeRotateAxes()
+        const freeze = ({p1, p2}) => ({p1: {x: p1.x, y: p1.y, z: p1.z}, p2: {x: p2.x, y: p2.y, z: p2.z}});
+        const axes = before.segments.map(freeze);
+        const rotations = [];
+        tokens.forEach((token, i) => {
+            if (token !== 'r' && token !== 'rotate') return;
+            const axis = axes[tokens[i + 1]?.slice(1)];
+            const angle = Number(tokens[i + 2]);
+            const ids = [];
+            for (let j = i + 3; /^p\d+$/i.test(tokens[j] ?? ''); j++) ids.push(Number(tokens[j].slice(1)));
+            if (axis && angle && ids.length) rotations.push({axis, angle, ids});
+        });
+        const arrows = [];
+        rotations.forEach(({axis, angle, ids}, i) => {
+            const distance = (id) => Vector3.pointLineDistance(before.points[id], axis.p1, axis.p2);
+            const far = Math.max(...ids.map(distance));
+            const edge = ids.filter((id) => distance(id) > far - 1);
+            const from = mean(edge.map((id) => before.points[id]));
+            const over = new Vector3(from.x, from.y, from.z);
+            before.rotate(axis, angle / 2, [over]);
+            before.rotate(axis, angle, ids.map((id) => before.points[id]));
+            // The last move ends where the paper really is, adjustments included
+            const moved = rotations.slice(i + 1).some((next) => edge.some((id) => next.ids.includes(id)));
+            const to = mean(edge.map((id) => (moved ? before : after).points[id]));
+            if (Vector3.distance(from, to) < 1) return;
+            arrows.push({from, over, to});
+        });
+        return arrows;
     }
 
     // The main entry point executes a string of commands
@@ -2535,6 +2901,7 @@ class Command {
         this.halt = false;
         this.tokenTodo.length = this.iToken;
         this.frozenAxes.clear();
+        this.folds.clear();
         this.path = null;
         this.tpi = 0;
         this.tni = 1;
@@ -2675,6 +3042,8 @@ class Command {
             while (this.iToken < this.tokenTodo.length && this.peek() !== '\n') {
                 this.execute(this.iToken);
             }
+            // A few times are enough, the same ones whatever the frame rate
+            if (Math.floor(this.tni * 8) !== Math.floor(this.tpi * 8)) this.observeFolds();
             this.tpi = this.tni;
         }
         if (tn >= 1) {
@@ -2712,7 +3081,25 @@ class Command {
         }
     }
 
+    // Remember on which side the creases are folding: once flat (180°), it can't be told anymore
+    observeFolds() {
+        for (const segment of this.model.segments) {
+            const angle = this.model.foldAngle(segment);
+            if (Math.abs(angle) > 10 && Math.abs(angle) < 170) this.folds.set(segment, angle < 0 ? 'M' : 'V');
+        }
+    }
+
+    // Mark the creases folded by the line mountain or valley. The ones that end up unfolded
+    // keep the mark they had.
+    markFolds() {
+        for (const [segment, assignment] of this.folds) {
+            if (segment.assignment !== 'B' && Math.abs(this.model.foldAngle(segment)) > 1) segment.assignment = assignment;
+        }
+        this.folds.clear();
+    }
+
     record(idxBefore, idxAfter, path = null) {
+        this.markFolds();
         const line = this.tokenTodo.slice(idxBefore, idxAfter).join(' ');
         if (line === '' || line === '\n') return;
         if (this.instructions[this.cursor] !== line) {
@@ -2808,6 +3195,11 @@ function turn(axis) {
     };
 }
 
+// The borders of the paper don't fold: they keep their own assignment
+function mark(assignment) {
+    return (cmd) => cmd.tokens('s').forEach((s) => { if (s.assignment !== 'B') s.assignment = assignment; });
+}
+
 function define(cmd) {
     cmd.model.init(cmd.num(200), cmd.num(200));
 }
@@ -2826,7 +3218,15 @@ function rotate(cmd) {
     const s = cmd.token('s');
     const angle = Number(cmd.next()) * cmd.dt;
     const axis = cmd.model.state === State.anim ? cmd.frozenAxes.get(s) : undefined;
-    cmd.model.rotate(axis ?? s, angle, cmd.tokens('p'));
+    const points = cmd.tokens('p');
+    if (cmd.model.state === State.anim) {
+        cmd.model.rotate(axis ?? s, angle, points);
+        return;
+    }
+    // In two halves, to see the side of the fold
+    cmd.model.rotate(s, angle / 2, points);
+    cmd.observeFolds();
+    cmd.model.rotate(s, angle / 2, points);
 }
 
 function move(cmd) {
@@ -2927,9 +3327,9 @@ on('check', (cmd) => {
 });
 on('o offset', (cmd) => cmd.model.offset(Number.parseFloat(cmd.next()) / 10, cmd.tokens('f')));
 on('order', order);
-on('mountain mv', (cmd) => cmd.tokens('s').forEach((s) => { s.assignment = 'M'; }));
-on('valley', (cmd) => cmd.tokens('s').forEach((s) => { s.assignment = 'V'; }));
-on('unassign', (cmd) => cmd.tokens('s').forEach((s) => { s.assignment = 'U'; }));
+on('mountain mv', mark('M'));
+on('valley', mark('V'));
+on('unassign', mark('U'));
 
 on('tx', turn('x'));
 on('ty', turn('y'));
@@ -2954,10 +3354,17 @@ io('read', (cmd, filename) => ReadWrite.readFileAsText(filename).then((text) => 
 io('write instructions', (cmd, filename) => ReadWrite.writeFile(cmd.instructions.slice(0, cmd.cursor).join('\n'), filename).catch(console.error));
 io('writeSvg svg', (cmd, filename) => {
     cmd.view3d?.updateCanvasCoords?.();
-    ReadWrite.writeSVG(cmd.model, filename).catch(console.error);
+    const {canvasView, modelView} = cmd.view3d ?? {};
+    const project = (p) => {
+        const {x, y} = Vector3.transformMat4(p, canvasView);
+        return {x, y, z: Vector3.transformMat4(p, modelView).z};
+    };
+    const arrows = canvasView && modelView ? cmd.foldArrows().map((fold) => Arrow.project(fold, project)) : [];
+    ReadWrite.writeSVG(cmd.model, filename, arrows).catch(console.error);
 });
 io('writeFold fold', (cmd, filename) => ReadWrite.writeFold(cmd.model, filename).catch(console.error));
-io('writeDiagrams diagrams', (cmd, filename) => ReadWrite.writeDiagrams(cmd.steps(), filename).catch(console.error));
+io('writeCp cp', (cmd, filename) => ReadWrite.writeCp(cmd.model, filename).catch(console.error));
+io('writeDiagrams diagrams', (cmd, filename) => ReadWrite.writeDiagrams(cmd.steps(), filename, cmd.nextFolds()).catch(console.error));
 
 // Toggles
 on('labels', (cmd) => { cmd.model.labels = !cmd.model.labels; });
@@ -3098,14 +3505,11 @@ class View3d {
                 
         uniform sampler2D uSamplerFront;
         uniform sampler2D uSamplerBack;
-        uniform bool uLine; 
         out vec4 outColor; 
         void main(void) {
             highp vec4 texelColor;
             highp vec3 lighting = vLighting;
-            if (uLine) {
-                texelColor = vec4(0.0, 0.0, 0.0, 1.0);
-            } else if (gl_FrontFacing) {
+            if (gl_FrontFacing) {
                 texelColor = texture(uSamplerFront, vTexCoordsFront);
             } else {
                 texelColor = texture(uSamplerBack,  vTexCoordsBack);
@@ -3136,7 +3540,6 @@ class View3d {
     ftx = [];
     btx = [];
     fnr = [];
-    lin = [];
 
     constructor(model, canvas3d) {
         this.model = model;
@@ -3204,7 +3607,7 @@ class View3d {
         }
         gl.useProgram(program);
         gl.program = program;
-        this.uniforms = Object.fromEntries(['uModelViewMatrix', 'uProjectionMatrix', 'uSamplerFront', 'uSamplerBack', 'uLine']
+        this.uniforms = Object.fromEntries(['uModelViewMatrix', 'uProjectionMatrix', 'uSamplerFront', 'uSamplerBack']
             .map((name) => [name, gl.getUniformLocation(program, name)]));
     }
     initTextures() {
@@ -3263,33 +3666,25 @@ class View3d {
         this.ftx = [];
         this.btx = [];
         this.fnr = [];
-        this.lin = [];
         this.indexMap = new WeakMap();
         for (const f of this.model.faces) {
             const pts = f.points;
             const n = this.normal(pts);
-            const faceIndex = new Map();
             for (let i = 1; i < pts.length - 1; i++) {
                 for (const p of [pts[0], pts[i], pts[i + 1]]) {
                     const index = this.vtx.length / 3;
                     if (!this.indexMap.has(p)) this.indexMap.set(p, index);
-                    if (!faceIndex.has(p)) faceIndex.set(p, index);
                     this.vtx.push(p.x + f.offset * n[0], p.y + f.offset * n[1], p.z + f.offset * n[2]);
                     this.fnr.push(...n);
                     this.ftx.push((200 + p.xf) / this.wTexFront, (200 + p.yf) / this.hTexFront);
                     this.btx.push((200 + p.xf) / this.wTexBack, (200 + p.yf) / this.hTexBack);
                 }
             }
-            pts.forEach((p, i) => this.lin.push(faceIndex.get(p), faceIndex.get(pts[(i + 1) % pts.length])));
         }
         this.vtxBuffer = this.attribute(this.vtxBuffer, 'aVertexPosition', this.vtx, 3);
         this.fnrBuffer = this.attribute(this.fnrBuffer, 'aVertexNormal', this.fnr, 3);
         this.ftxBuffer = this.attribute(this.ftxBuffer, 'aTexCoordsFront', this.ftx, 2);
         this.btxBuffer = this.attribute(this.btxBuffer, 'aTexCoordsBack', this.btx, 2);
-        this.linBuffer ??= gl.createBuffer();
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.linBuffer);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(this.lin), gl.STATIC_DRAW);
-        gl.uniform1i(this.uniforms.uLine, 0);
         gl.bindVertexArray(null);
     }
     attribute(buffer, name, data, size) {
@@ -3388,27 +3783,25 @@ class View3d {
         // Faces
         gl.drawArrays(gl.TRIANGLES, 0, this.vtx.length / 3);
 
-        if (this.model.lines){
-            // Segments drawElements and not drawArrays because normals imply 3 vertices per triangle
-            gl.uniform1i(this.uniforms.uLine, 1);
-            gl.disable(gl.DEPTH_TEST);
-            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.linBuffer);
-            gl.drawElements(gl.LINES, this.lin.length, gl.UNSIGNED_INT, 0);
-            gl.enable(gl.DEPTH_TEST);
-            gl.uniform1i(this.uniforms.uLine, 0);
-        }
-
         // Model projected on overlay canvas
         const context2d = this.context2d;
         if (!context2d) return;
         context2d.clearRect(0, 0, this.overlay.width, this.overlay.height);
-        // Black segments are done by webgl, see this.model.lines
+        if (this.model.lines) this.drawCreases(this.model.segments);
         // Faces first so their fill/hover outline sits under segment and point highlights.
         this.drawFaces(this.model.faces);
         this.drawSegments(this.model.segments);
         this.drawPoints(this.model.points);
         if (this.model.labels) {
             this.drawLabels(context2d);
+        }
+    }
+
+    // All the creases in black, with the line of their assignment
+    drawCreases(segments) {
+        for (const s of segments) {
+            if (s.p1.xCanvas == null || s.p2.xCanvas == null) continue;
+            Segment.stroke(this.context2d, s, s.p1.xCanvas, s.p1.yCanvas, s.p2.xCanvas, s.p2.yCanvas);
         }
     }
 
@@ -3800,6 +4193,7 @@ const mat4 = {
 
 const CLICK_PX_MOUSE = 12;
 const CLICK_PX_TOUCH = 24;
+const LAYER_DRAG_PX = 24;
 // A fingertip covers far more pixels than a cursor: widen the pick radii accordingly
 const PICK_FACTOR_TOUCH = 2;
 const SNAP_ANGLE = 45;
@@ -3816,14 +4210,13 @@ class Helper {
         this.touchTime = 0;
         this.lastClickPoints = [];
         this.pointerType = 'mouse';
-        // Folds snap to multiples of 45° unless Shift is down or the free angle button is on
-        this.shiftKey = false;
-        this.freeAngle = false;
         // Mouse coordinates, first and current
         this.firstX = this.firstY = this.currentX = this.currentY = undefined;
         this.pointers = new Map();
         this.pinching = false;
         this.pinchDistance = 0;
+        this.layerFace = undefined;
+        this.layerDrag = undefined;
 
         // To test with Deno, view3d (and its overlay) may be null
         const overlay = view3d?.overlay;
@@ -3908,12 +4301,12 @@ class Helper {
         else if (key === 'z') this.command.command('undo');
     }
 
-    // Mark a crease 'M', 'V' or 'U'; the same mark twice clears it.
+    // Correct the mark of a crease, 'M' or 'V', set while folding; the same mark twice clears it.
+    // The borders of the paper have none.
     // The hovered crease wins over the armed axis, unless the axis is in the hovered stack.
     assign(assignment, segment = this.creaseToAssign()) {
-        if (!segment) return;
+        if (!segment || segment.assignment === 'B') return;
         const next = segment.assignment === assignment ? 'U' : assignment;
-        if (next === segment.assignment) return;
         this.command.command(`${ASSIGN_COMMANDS[next]} ${this.id(segment)}`);
         this.runQueuedNow();
     }
@@ -3946,6 +4339,7 @@ class Helper {
         this.currentSegment = undefined;
         this.moving = false;
         this.orbiting = false;
+        this.layerDrag = undefined;
     }
 
     clearSelection() {
@@ -3958,90 +4352,45 @@ class Helper {
         return this.model.segments.find(s => s.select);
     }
 
-    static FOLD_AMBER = '#e6a817';
+    static FOLD_AMBER = Arrow.FOLD_COLOR;
     static VALLEY_COLOR = 'green';
 
     // Draw drag preview when down on a point, segment, or face: a filled arrow
-    // for creasing (green — a crease has no mountain/valley until it's
-    // actually folded) or moving a selected point (orange), a hollow arrow
-    // only when the drag will actually fold the face or point (willFold()) — see Arrow.svg.
+    // for creasing (green and straight, the paper stays flat — a crease has no
+    // mountain/valley until it's actually folded) or moving a selected point (orange), a hollow arrow
+    // only when the drag will actually fold the face or point (willFold()) — see Arrow.draw.
     draw() {
         if (!this.downPoint && !this.downSegment && !this.downFace) {
             return;
         }
         const context = (this.currentCanvas === '2d' ? this.view2d.canvas2d : this.view3d.overlay).getContext('2d');
-        if (this.willFold()) {
-            this.drawHollowArrow(context, this.firstX, this.firstY, this.currentX, this.currentY);
-        } else {
-            const color = this.moving ? 'orange' : Helper.VALLEY_COLOR;
-            this.drawFilledArrow(context, this.firstX, this.firstY, this.currentX, this.currentY, color);
-        }
-        if (this.label) {
-            const radius = 18;
-            context.fillStyle = 'skyblue';
-            context.beginPath();
-            context.arc(this.currentX, this.currentY - 16, radius, 0, 2 * Math.PI);
-            context.stroke();
-            context.fill();
-            context.fillStyle = 'black';
-            context.font = '20px serif';
-            context.fillText(this.label, this.currentX - 10, this.currentY - 8);
-        }
+        const arrow = {x1: this.firstX, y1: this.firstY, x2: this.currentX, y2: this.currentY, headLength: 20};
+        if (this.layerDrag) Object.assign(arrow, {color: Helper.FOLD_AMBER, width: 4, headWidth: 14});
+        else if (this.willFold()) Object.assign(arrow, {color: Helper.FOLD_AMBER, width: 2.5, headWidth: 16, mountain: true});
+        else if (this.moving) Object.assign(arrow, {color: 'orange', width: 4, headWidth: 14});
+        else Object.assign(arrow, {color: Helper.VALLEY_COLOR, width: 4, headWidth: 14, straight: true});
+        Arrow.draw(context, arrow);
+        if (this.label) this.drawLabel(context, arrow);
     }
 
-    // Thin straight shaft + small solid triangular head, both a fixed size —
-    // only the shaft stretches with the drag. Crease preview (by/across/bisector);
-    // orange when dragging a selected point to move it in 3d.
-    drawFilledArrow(context, x1, y1, x2, y2, color = 'green') {
-        const HEAD_LEN = 24, HEAD_HALF_W = 10;
-        const dx = x2 - x1, dy = y2 - y1;
-        const len = Math.hypot(dx, dy) || 1;
-        const ux = dx / len, uy = dy / len;
-        const px = -uy, py = ux;
-        const shaftLen = Math.max(len - HEAD_LEN, 0);
-        const sx = x1 + ux * shaftLen, sy = y1 + uy * shaftLen;
-
-        context.strokeStyle = context.fillStyle = color;
-        context.lineWidth = 6;
-        context.lineCap = 'round';
+    // Label in a disc past the tip, in line with it, so it never hides the arrow
+    drawLabel(context, arrow) {
+        const radius = 20;
+        // No direction yet when the pointer has not moved: above it
+        const [tx, ty] = Arrow.shape(arrow)?.tangent ?? [0, -1];
+        const x = arrow.x2 + tx * (radius + 6), y = arrow.y2 + ty * (radius + 6);
+        context.save();
+        context.fillStyle = 'skyblue';
         context.beginPath();
-        context.moveTo(x1, y1);
-        context.lineTo(sx, sy);
+        context.arc(x, y, radius, 0, 2 * Math.PI);
         context.stroke();
-        context.beginPath();
-        context.moveTo(x2, y2);
-        context.lineTo(sx + px * HEAD_HALF_W, sy + py * HEAD_HALF_W);
-        context.lineTo(sx - px * HEAD_HALF_W, sy - py * HEAD_HALF_W);
-        context.closePath();
         context.fill();
-    }
-
-    // Straight thick shaft + hollow (outlined) triangular head, both a fixed size —
-    // only the shaft stretches with the drag. Fold preview (rotating a face).
-    drawHollowArrow(context, x1, y1, x2, y2) {
-        const HEAD_LEN = 20, HEAD_HALF_W = 14, HALF_W = 6;
-        const dx = x2 - x1, dy = y2 - y1;
-        const len = Math.hypot(dx, dy) || 1;
-        const ux = dx / len, uy = dy / len;
-        const px = -uy, py = ux;
-        const shaftLen = Math.max(len - HEAD_LEN, 0);
-        const sx = x1 + ux * shaftLen, sy = y1 + uy * shaftLen; // shaft end / head base
-
-        context.fillStyle = '#fff';
-        context.strokeStyle = Helper.FOLD_AMBER;
-        context.lineWidth = 2;
-        context.lineJoin = 'round';
-        context.beginPath();
-        context.moveTo(x1 + px * HALF_W, y1 + py * HALF_W);
-        context.lineTo(sx + px * HALF_W, sy + py * HALF_W);
-        context.lineTo(sx + px * HEAD_HALF_W, sy + py * HEAD_HALF_W);
-        context.lineTo(x2, y2);
-        context.lineTo(sx - px * HEAD_HALF_W, sy - py * HEAD_HALF_W);
-        context.lineTo(sx - px * HALF_W, sy - py * HALF_W);
-        context.lineTo(x1 - px * HALF_W, y1 - py * HALF_W);
-        context.closePath();
-        context.fill();
-        context.stroke();
+        context.fillStyle = 'black';
+        context.font = '20px serif';
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillText(this.label, x, y);
+        context.restore();
     }
 
     // Logic begins here
@@ -4097,19 +4446,9 @@ class Helper {
             && this.sameStack(points, this.lastClickPoints);
     }
 
-    faceBorderSegments(face) {
-        const segs = [];
-        const pts = face.points;
-        for (let i = 0; i < pts.length; i++) {
-            const s = this.model.getSegment(pts[i], pts[(i + 1) % pts.length]);
-            if (s) segs.push(s);
-        }
-        return segs;
-    }
-
     // Fold angle for the current pull: snapped, or to the degree when free
     rotationLabel(s, refX, refY, x, y) {
-        const step = this.freeAngle || this.shiftKey ? 1 : SNAP_ANGLE;
+        const step = SNAP_ANGLE;
         return Math.round(this.pullAngle(s, refX, refY, x, y) / step) * step || 0; // no -0
     }
 
@@ -4327,6 +4666,7 @@ class Helper {
 
     /** Would releasing now actually rotate the dragged face or point? */
     willFold() {
+        if (this.layerDrag) return false;
         const axis = this.selectedAxis();
         if (!axis || !this.canFoldOn(axis)) return false;
         return !!this.angleFor(axis);
@@ -4339,6 +4679,52 @@ class Helper {
         this.rotatePoints(axis, angle);
         this.model.points.forEach(p => { p.select = false; });
         this.model.faces.forEach(f => { f.select = false; });
+    }
+
+    frontToBackFaces(faces) {
+        return [...faces].sort((a, b) => Model.layerDepth(b) - Model.layerDepth(a));
+    }
+
+    selectLayerFace(face) {
+        this.model.faces.forEach(f => { f.select = f === face; });
+        this.layerFace = face;
+    }
+
+    startLayerDrag(faces, x, y) {
+        const stack = this.frontToBackFaces(faces);
+        const face = stack.includes(this.layerFace) ? this.layerFace : stack[0];
+        const from = stack.indexOf(face);
+        this.down([], [], [face], x, y);
+        this.layerDrag = {stack, face, from, to: from};
+        this.selectLayerFace(face);
+        this.label = `${from + 1}/${stack.length}`;
+    }
+
+    updateLayerDrag(y) {
+        const drag = this.layerDrag;
+        if (!drag) return;
+        const delta = Math.round((y - this.firstY) / LAYER_DRAG_PX);
+        drag.to = Math.max(0, Math.min(drag.stack.length - 1, drag.from + delta));
+        this.label = `${drag.to + 1}/${drag.stack.length}`;
+    }
+
+    finishLayerDrag(click) {
+        const drag = this.layerDrag;
+        if (!drag) return;
+        if (click) {
+            const next = (drag.from + 1) % drag.stack.length;
+            this.selectLayerFace(drag.stack[next]);
+        } else {
+            if (drag.to !== drag.from) {
+                const ordered = [...drag.stack];
+                const [face] = ordered.splice(drag.from, 1);
+                ordered.splice(drag.to, 0, face);
+                this.command.command(`order ${ordered.map(f => this.id(f)).join(' ')}`);
+                this.runQueuedNow();
+            }
+            this.selectLayerFace(drag.face);
+        }
+        this.out();
     }
 
     /**
@@ -4540,7 +4926,6 @@ class Helper {
     // Move on flat 2d
     move2d(event) {
         this.currentCanvas = '2d';
-        this.shiftKey = !!event.shiftKey;
         if (this.panning && event.buttons > 0) {
             const dx = event.clientX - this.panFrom.x, dy = event.clientY - this.panFrom.y;
             // Still a click
@@ -4631,6 +5016,11 @@ class Helper {
         this.setPointerType(event);
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas);
+        if (event.altKey && faces.length) {
+            this.orbiting = false;
+            this.startLayerDrag(faces, xCanvas, yCanvas);
+            return;
+        }
         this.orbiting = event.button === 1 || event.shiftKey || (points.length === 0 && segments.length === 0 && faces.length === 0);
         // Turning the view must not fold or crease what is under the pointer
         if (this.orbiting) this.down([], [], [], xCanvas, yCanvas);
@@ -4640,8 +5030,13 @@ class Helper {
     // Move on 3d overlay
     move3d(event) {
         this.currentCanvas = '3d';
-        this.shiftKey = !!event.shiftKey;
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
+        if (this.layerDrag) {
+            this.currentX = xCanvas;
+            this.currentY = yCanvas;
+            this.updateLayerDrag(yCanvas);
+            return;
+        }
         const contextFace = this.downFace || undefined;
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas, contextFace);
         // Handle 3d rotation
@@ -4667,6 +5062,13 @@ class Helper {
     // Up on 3d overlay
     up3d(event) {
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
+        if (this.layerDrag) {
+            this.currentX = xCanvas;
+            this.currentY = yCanvas;
+            this.updateLayerDrag(yCanvas);
+            this.finishLayerDrag(this.isClick());
+            return;
+        }
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas);
         this.up(points, segments, faces);
         if (points.length === 0 && segments.length === 0 && faces.length === 0) {
@@ -4820,12 +5222,16 @@ class View2d {
     drawPoints(points) {
         const context2d = this.canvas2d.getContext('2d');
         context2d.font = '18px serif';
+        // Small dots of constant size on screen, bigger when they hold a label
+        const unit = 1 / this.scale;
+        const radius = this.model.labels ? 8 : 3 * unit;
+        const hoverRadius = this.model.labels ? 12 : 8 * unit;
         points.forEach(p => {
             const xc = p.xf;
             const yc = -p.yf;
             context2d.beginPath();
-            context2d.arc(xc, yc, p.hover ? 12 : 8, 0, 2 * Math.PI);
-            context2d.fillStyle = p.select ? 'red' : p.hover ? 'blue' : 'skyblue';
+            context2d.arc(xc, yc, p.hover ? hoverRadius : p.select ? 2 * radius : radius, 0, 2 * Math.PI);
+            context2d.fillStyle = p.select ? 'red' : p.hover ? 'blue' : this.model.labels ? 'skyblue' : 'black';
             context2d.fill();
 
             // label
@@ -4840,20 +5246,16 @@ class View2d {
     drawSegments(segments) {
         const context2d = this.canvas2d.getContext('2d');
         context2d.font = '18px serif';
-        context2d.lineWidth = 4;
-
         segments.forEach(s => {
             const [xf1, yf1, xf2, yf2] = [s.p1.xf, -s.p1.yf, s.p2.xf, -s.p2.yf];
             const [xc, yc] = [(xf1 + xf2) / 2, (yf1 + yf2) / 2];
 
-            context2d.lineWidth = s.hover ? 6 : 3;
-            context2d.setLineDash(s.assignment === 'V' ? [8, 6] : s.assignment === 'M' ? [12, 4, 2, 4] : []);
-            context2d.beginPath();
-            context2d.moveTo(xf1, yf1);
-            context2d.lineTo(xf2, yf2);
-            context2d.strokeStyle = s.select ? 'red' : s.hover ? 'blue' : 'skyblue';
-            context2d.stroke();
-            context2d.setLineDash([]);
+            // Thin and black, unless selected or hovered
+            Segment.stroke(context2d, s, xf1, yf1, xf2, yf2, {
+                color: s.select ? 'red' : s.hover ? 'blue' : 'black',
+                width: s.hover ? 6 : s.select ? 4 : undefined,
+                unit: 1 / this.scale,
+            });
             // Direction, index and angle only with the labels
             if (!this.model.labels) return;
             // Add an arrow on p2
@@ -5003,14 +5405,6 @@ class View2d {
 
     document.getElementById('runBtn').addEventListener('click', () => command.command(command.playing ? 'pause' : 'run'));
 
-    document.querySelectorAll('button[data-assign]').forEach(btn => {
-      btn.addEventListener('click', () => helper.assign(btn.dataset.assign));
-    });
-    document.getElementById('freeAngleBtn').addEventListener('click', (e) => {
-      helper.freeAngle = !helper.freeAngle;
-      e.currentTarget.setAttribute('aria-pressed', String(helper.freeAngle));
-    });
-
     // Add button actions
     document.querySelectorAll('button[data-load]').forEach(btn => {
       // Le lien entre data-load et dataset.load est une conversion automatique
@@ -5077,7 +5471,7 @@ class View2d {
     }
 
     // Chargement du template "test" au lancement
-    load('cocotte');
+    load('test');
 
   }
 

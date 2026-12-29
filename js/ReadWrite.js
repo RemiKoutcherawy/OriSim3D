@@ -53,9 +53,10 @@ function parseCpLine(line) {
     return {type, x1, y1, x2, y2};
 }
 
+// Rounded: the intersections of creases carry floating point noise, 200.0000000000001 for 200
 function cpNumber(value) {
-    const normalized = Object.is(value, -0) ? 0 : value;
-    return Number.isInteger(normalized) ? normalized.toFixed(1) : String(normalized);
+    const rounded = Number(value.toFixed(8)) + 0; // no -0
+    return Number.isInteger(rounded) ? rounded.toFixed(1) : String(rounded);
 }
 
 function cpSplitEndpoints(model, segment) {
