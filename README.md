@@ -18,6 +18,7 @@
 * Visualisation 3D en temps réel
 * Flèches courbes avec pointes triangulaires à l’écran et dans l’export SVG, dans un style
   simplifié inspiré d’Ori Studio ; variantes vallée, montagne et pli-dépli dans le module partagé
+* Export des diagrammes avec une flèche par pli, dessinée comme dans un livre sur l’étape qui précède
 * Import et export de patrons à plat au format `.cp`, compatible avec les fichiers Ori Studio /
   Oriedita de référence
 

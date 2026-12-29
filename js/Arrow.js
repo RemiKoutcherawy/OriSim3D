@@ -1,6 +1,17 @@
 const CURVE_STEPS = 12;
 
 export class Arrow {
+    static FOLD_COLOR = '#e6a817';
+
+    // Screen arrow of a 3d fold {from, over, to} (see Command.foldArrows). `project` gives
+    // the drawing position of a 3d point, z growing towards the viewer: paper passing in
+    // front is a valley fold as seen from here, paper passing behind a mountain fold.
+    static project(fold, project, options = {}) {
+        const [from, over, to] = [fold.from, fold.over, fold.to].map(project);
+        const variant = over.z >= (from.z + to.z) / 2 ? 'valley' : 'mountain';
+        return {x1: from.x, y1: from.y, x2: to.x, y2: to.y, variant, color: Arrow.FOLD_COLOR, ...options};
+    }
+
     static style(options = {}) {
         const variant = options.variant ?? 'valley';
         const color = options.color ?? '#111';

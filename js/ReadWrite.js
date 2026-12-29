@@ -342,7 +342,7 @@ export class ReadWrite {
      * @param {import('./Model.js').Model} model
      */
     static buildSVG(model, ...args) {
-        const arrow = args[0] ?? null;
+        const arrows = [args[0] ?? []].flat();
         let xMin = Infinity, yMin = Infinity, xMax = -Infinity, yMax = -Infinity;
         for (const p of model.points) {
             if (p.xCanvas == null || p.yCanvas == null) continue;
@@ -351,8 +351,9 @@ export class ReadWrite {
             xMax = Math.max(xMax, p.xCanvas);
             yMax = Math.max(yMax, p.yCanvas);
         }
-        const arrowBounds = arrow ? Arrow.bounds(arrow.x1, arrow.y1, arrow.x2, arrow.y2, arrow) : null;
-        if (arrowBounds) {
+        for (const arrow of arrows) {
+            const arrowBounds = Arrow.bounds(arrow.x1, arrow.y1, arrow.x2, arrow.y2, arrow);
+            if (!arrowBounds) continue;
             xMin = Math.min(xMin, arrowBounds.xMin);
             yMin = Math.min(yMin, arrowBounds.yMin);
             xMax = Math.max(xMax, arrowBounds.xMax);
@@ -382,13 +383,13 @@ export class ReadWrite {
             const y2 = (s.p2.yCanvas - yMin + pad).toFixed(2);
             return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
         }).filter(Boolean).join('\n  ');
-        const arrowContent = arrow ? Arrow.svg(
+        const arrowContent = arrows.map((arrow) => Arrow.svg(
             arrow.x1 - xMin + pad,
             arrow.y1 - yMin + pad,
             arrow.x2 - xMin + pad,
             arrow.y2 - yMin + pad,
             arrow,
-        ) : '';
+        )).filter(Boolean).join('\n  ');
         const content = `${polygons}\n  ${lines}${arrowContent ? `\n  ${arrowContent}` : ''}`;
         return {width, height, content};
     }
@@ -399,8 +400,7 @@ export class ReadWrite {
      * @param {string} [filename]
      */
     static async writeSVG(model, filename = 'OriSim3d.svg', ...args) {
-        const arrow = args[0] ?? null;
-        const {width, height, content} = ReadWrite.buildSVG(model, arrow);
+        const {width, height, content} = ReadWrite.buildSVG(model, args[0]);
         const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width.toFixed(2)}" height="${height.toFixed(2)}" viewBox="0 0 ${width.toFixed(2)} ${height.toFixed(2)}" fill="none" stroke="#111" stroke-width="1">
   ${content}
@@ -423,13 +423,25 @@ export class ReadWrite {
     // Lay out a sequence of Model snapshots as a grid of 3D-view SVG cells, one cell per step:
     // reuses buildSVG (the same renderer as writeSVG) so both stay in sync, including the
     // same front/back blue/yellow face tinting.
-    static diagramsToSVG(models, {cols = 4, cellSize = 220, pad = 12} = {}) {
+    // folds[i] lists the 3d folds to draw as arrows on models[i], see Command.nextFolds().
+    /**
+     * @param {import('./Model.js').Model[]} models
+     * @param {{cols?: number, cellSize?: number, pad?: number, folds?: object[][]}} [options]
+     */
+    static diagramsToSVG(models, {cols = 4, cellSize = 220, pad = 12, folds = []} = {}) {
         const rows = Math.max(1, Math.ceil(models.length / cols));
         const width = cols * cellSize;
         const height = rows * cellSize;
         const cells = models.map((model, i) => {
             ReadWrite.projectOrtho(model);
-            const {width: w, height: h, content} = ReadWrite.buildSVG(model);
+            // Arrows keep the same size on the page whatever the scale of the cell
+            const {xMin, yMin, xMax, yMax} = model.get3DBounds();
+            const unit = Math.max(xMax - xMin, yMax - yMin, 1) / (cellSize - 2 * pad);
+            const arrows = (folds[i] ?? []).map((fold) => Arrow.project(fold, (p) => ({x: p.x, y: -p.y, z: p.z}),
+                {width: 1.5 * unit, headLength: 12 * unit, headWidth: 9 * unit}))
+                // Seen edge-on, a small move would only leave an arrow head
+                .filter((a) => Math.hypot(a.x2 - a.x1, a.y2 - a.y1) > a.headLength);
+            const {width: w, height: h, content} = ReadWrite.buildSVG(model, arrows);
             const scale = (cellSize - 2 * pad) / Math.max(w, h);
             const col = i % cols, row = Math.floor(i / cols);
             const ox = col * cellSize + (cellSize - w * scale) / 2;
@@ -446,8 +458,8 @@ export class ReadWrite {
 
     // Export a sequence of Model snapshots (one per folding instruction) as a single SVG:
     // one 3D-view diagram per step, the same rendering writeSVG uses for the live view.
-    static async writeDiagrams(models, filename = 'OriSim3d-diagrams.svg') {
-        const svg = ReadWrite.diagramsToSVG(models);
+    static async writeDiagrams(models, filename = 'OriSim3d-diagrams.svg', folds = []) {
+        const svg = ReadWrite.diagramsToSVG(models, {folds});
         if (!filename.endsWith('.svg')) filename = `${filename}.svg`;
         await ReadWrite.saveTextFile(svg, filename, 'image/svg+xml');
         return svg;

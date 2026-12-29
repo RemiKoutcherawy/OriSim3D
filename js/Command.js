@@ -2,6 +2,8 @@
 import {Interpolator} from './Interpolator.js';
 import {Model, State} from './Model.js';
 import {ReadWrite} from './ReadWrite.js';
+import {Vector3} from './Vector3.js';
+import {Arrow} from './Arrow.js';
 
 export class Command {
     model; // Current model
@@ -32,7 +34,6 @@ export class Command {
     // Optional 3D view (for svg export and other view-dependent commands)
     /** @type {{ modelView?: Float32Array, updateCanvasCoords?: () => void } | null} */
     view3d;
-    arrow;
 
     /**
      * @param {import('./Model.js').Model} model
@@ -55,7 +56,6 @@ export class Command {
         this.tpi = 0;
         this.tni = 1;
         this.frozenAxes.clear();
-        this.arrow = null;
         this.model.state = State.run;
     }
     get first() {
@@ -66,6 +66,44 @@ export class Command {
     }
     steps() {
         return this.snapshots.slice(1, this.cursor + 1).map((json) => Model.deserialize(json));
+    }
+
+    // For each model of steps(), the folds leading to the next one: as in a book, a diagram
+    // shows the paper before the fold and the arrow says what to do
+    nextFolds() {
+        return this.steps().map((_, i) => i + 2 <= this.cursor ? this.foldArrows(i + 2) : []);
+    }
+
+    // Arrows of step k, one per rotation: where the edge farthest from the axis starts, is
+    // halfway and lands, in 3d. Read from the history, so they follow undo and loaded scripts.
+    foldArrows(k = this.cursor) {
+        const tokens = this.instructions[k - 1]?.split(/\s+/) ?? [];
+        if (!tokens.some((token) => token === 'r' || token === 'rotate')) return [];
+        const before = Model.deserialize(this.snapshots[k - 1]);
+        const after = Model.deserialize(this.snapshots[k]);
+        const mean = (points) => {
+            const sum = points.reduce((a, p) => ({x: a.x + p.x, y: a.y + p.y, z: a.z + p.z}), {x: 0, y: 0, z: 0});
+            return new Vector3(sum.x / points.length, sum.y / points.length, sum.z / points.length);
+        };
+        const arrows = [];
+        tokens.forEach((token, i) => {
+            if (token !== 'r' && token !== 'rotate') return;
+            const axis = before.segments[tokens[i + 1]?.slice(1)];
+            const angle = Number(tokens[i + 2]);
+            const ids = [];
+            for (let j = i + 3; /^p\d+$/i.test(tokens[j] ?? ''); j++) ids.push(Number(tokens[j].slice(1)));
+            if (!axis || !angle || !ids.length) return;
+            const distance = (id) => Vector3.pointLineDistance(before.points[id], axis.p1, axis.p2);
+            const far = Math.max(...ids.map(distance));
+            const edge = ids.filter((id) => distance(id) > far - 1);
+            const from = mean(edge.map((id) => before.points[id]));
+            const to = mean(edge.map((id) => after.points[id]));
+            if (Vector3.distance(from, to) < 1) return;
+            const over = new Vector3(from.x, from.y, from.z);
+            before.rotate(axis, angle / 2, [over]);
+            arrows.push({from, over, to});
+        });
+        return arrows;
     }
 
     // The main entry point executes a string of commands
@@ -553,11 +591,17 @@ io('read', (cmd, filename) => ReadWrite.readFileAsText(filename).then((text) => 
 io('write instructions', (cmd, filename) => ReadWrite.writeFile(cmd.instructions.slice(0, cmd.cursor).join('\n'), filename).catch(console.error));
 io('writeSvg svg', (cmd, filename) => {
     cmd.view3d?.updateCanvasCoords?.();
-    ReadWrite.writeSVG(cmd.model, filename, cmd.arrow).catch(console.error);
+    const {canvasView, modelView} = cmd.view3d ?? {};
+    const project = (p) => {
+        const {x, y} = Vector3.transformMat4(p, canvasView);
+        return {x, y, z: Vector3.transformMat4(p, modelView).z};
+    };
+    const arrows = canvasView && modelView ? cmd.foldArrows().map((fold) => Arrow.project(fold, project)) : [];
+    ReadWrite.writeSVG(cmd.model, filename, arrows).catch(console.error);
 });
 io('writeFold fold', (cmd, filename) => ReadWrite.writeFold(cmd.model, filename).catch(console.error));
 io('writeCp cp', (cmd, filename) => ReadWrite.writeCp(cmd.model, filename).catch(console.error));
-io('writeDiagrams diagrams', (cmd, filename) => ReadWrite.writeDiagrams(cmd.steps(), filename).catch(console.error));
+io('writeDiagrams diagrams', (cmd, filename) => ReadWrite.writeDiagrams(cmd.steps(), filename, cmd.nextFolds()).catch(console.error));
 
 // Toggles
 on('labels', (cmd) => { cmd.model.labels = !cmd.model.labels; });

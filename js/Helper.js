@@ -131,7 +131,7 @@ export class Helper {
         return this.model.segments.find(s => s.select);
     }
 
-    static FOLD_AMBER = '#e6a817';
+    static FOLD_AMBER = Arrow.FOLD_COLOR;
     static VALLEY_COLOR = 'green';
 
     // Draw drag preview when down on a point, segment, or face: a filled arrow
@@ -620,16 +620,6 @@ export class Helper {
         const adjust = adjustPts.length ? ` a ${adjustPts.join(' ')}` : '';
         const faces = this.rotateFaceCommentIds();
         const faceComment = faces.length ? ` // ${faces.join(' ')}` : '';
-        if ([this.firstX, this.firstY, this.currentX, this.currentY].every(Number.isFinite)) {
-            this.command.arrow = {
-                x1: this.firstX,
-                y1: this.firstY,
-                x2: this.currentX,
-                y2: this.currentY,
-                variant: axis.assignment === 'M' ? 'mountain' : 'valley',
-                color: Helper.FOLD_AMBER,
-            };
-        }
         this.command.command(`t 1000 r ${this.id(axis)} ${angle} ${pts.join(' ')}${adjust}${faceComment}`);
     }
 

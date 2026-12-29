@@ -43,4 +43,12 @@ describe('Arrow', () => {
         assertEquals(Arrow.svg(1, 1, 1, 1), '');
         assertEquals(Arrow.bounds(1, 1, 1, 1), null);
     });
+
+    it('project() places a 3d fold, valley when the paper passes in front', () => {
+        const fold = {from: {x: 0, y: 0, z: 0}, over: {x: 5, y: 0, z: 5}, to: {x: 10, y: 0, z: 0}};
+        const front = Arrow.project(fold, (p: {x: number, y: number, z: number}) => ({x: p.x + 1, y: -p.y, z: p.z}));
+        assertEquals([front.x1, front.x2, front.variant], [1, 11, 'valley']);
+        const back = Arrow.project(fold, (p: {x: number, y: number, z: number}) => ({x: -p.x, y: -p.y, z: -p.z}));
+        assertEquals([back.x2, back.variant], [-10, 'mountain']);
+    });
 });

@@ -186,6 +186,25 @@ describe("ReadWrite", () => {
         assertEquals(svg.includes('hsl('), false, 'does not fall back to the arbitrary rainbow HSL colors');
     });
 
+    it('diagrams show each fold as an arrow on the step before it', () => {
+        const cmd = new Command(new Model().init(200, 200));
+        const run = (text: string) => { cmd.command(text); while (cmd.busy) cmd.anim(); };
+        run('d 200 200');
+        run('c2d p0 p1');
+        run('r s6 180 p1 p2');
+        // Middle of the right edge, over the center crease, to the left edge
+        const [{from, over, to}] = cmd.foldArrows();
+        const round = (p: {x: number, y: number, z: number}) => [p.x, p.y, Math.abs(p.z)].map((v) => Math.round(v) + 0);
+        assertEquals([from, over, to].map(round), [[200, 0, 0], [0, 0, 200], [-200, 0, 0]]);
+        assertEquals(cmd.nextFolds().map((f) => f.length), [0, 1, 0]);
+        const svg = ReadWrite.diagramsToSVG(cmd.steps(), {folds: cmd.nextFolds()});
+        assertEquals((svg.match(/<path /g) ?? []).length, 1);
+        // The arrow follows the history, it does not outlive an undo
+        cmd.command('undo');
+        assertEquals(cmd.foldArrows(), []);
+        assertEquals(cmd.nextFolds().flat(), []);
+    });
+
     it('writeDiagrams writes the instruction sheet to disk', async () => {
         const steps = [new Model().init(200, 200), new Model().init(150, 150)];
         const filename = 'test/test-diagrams.svg';
