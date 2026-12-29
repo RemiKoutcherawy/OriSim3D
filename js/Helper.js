@@ -3,6 +3,7 @@ import {Face} from './Face.js';
 import {Vector3} from './Vector3.js';
 import {State} from './Model.js';
 import {mat4} from './View3d.js';
+import {Arrow} from './Arrow.js';
 
 const CLICK_PX_MOUSE = 12;
 const CLICK_PX_TOUCH = 24;
@@ -161,59 +162,18 @@ export class Helper {
         }
     }
 
-    // Thin straight shaft + small solid triangular head, both a fixed size —
-    // only the shaft stretches with the drag. Crease preview (by/across/bisector);
-    // orange when dragging a selected point to move it in 3d.
     drawFilledArrow(context, x1, y1, x2, y2, color = 'green') {
-        const HEAD_LEN = 24, HEAD_HALF_W = 10;
-        const dx = x2 - x1, dy = y2 - y1;
-        const len = Math.hypot(dx, dy) || 1;
-        const ux = dx / len, uy = dy / len;
-        const px = -uy, py = ux;
-        const shaftLen = Math.max(len - HEAD_LEN, 0);
-        const sx = x1 + ux * shaftLen, sy = y1 + uy * shaftLen;
-
-        context.strokeStyle = context.fillStyle = color;
-        context.lineWidth = 6;
-        context.lineCap = 'round';
-        context.beginPath();
-        context.moveTo(x1, y1);
-        context.lineTo(sx, sy);
-        context.stroke();
-        context.beginPath();
-        context.moveTo(x2, y2);
-        context.lineTo(sx + px * HEAD_HALF_W, sy + py * HEAD_HALF_W);
-        context.lineTo(sx - px * HEAD_HALF_W, sy - py * HEAD_HALF_W);
-        context.closePath();
-        context.fill();
+        Arrow.draw(context, x1, y1, x2, y2, {color, width: 4, headLength: 20, headWidth: 14, bend: 0.12});
     }
 
-    // Straight thick shaft + hollow (outlined) triangular head, both a fixed size —
-    // only the shaft stretches with the drag. Fold preview (rotating a face).
     drawHollowArrow(context, x1, y1, x2, y2) {
-        const HEAD_LEN = 20, HEAD_HALF_W = 14, HALF_W = 6;
-        const dx = x2 - x1, dy = y2 - y1;
-        const len = Math.hypot(dx, dy) || 1;
-        const ux = dx / len, uy = dy / len;
-        const px = -uy, py = ux;
-        const shaftLen = Math.max(len - HEAD_LEN, 0);
-        const sx = x1 + ux * shaftLen, sy = y1 + uy * shaftLen; // shaft end / head base
-
-        context.fillStyle = '#fff';
-        context.strokeStyle = Helper.FOLD_AMBER;
-        context.lineWidth = 2;
-        context.lineJoin = 'round';
-        context.beginPath();
-        context.moveTo(x1 + px * HALF_W, y1 + py * HALF_W);
-        context.lineTo(sx + px * HALF_W, sy + py * HALF_W);
-        context.lineTo(sx + px * HEAD_HALF_W, sy + py * HEAD_HALF_W);
-        context.lineTo(x2, y2);
-        context.lineTo(sx - px * HEAD_HALF_W, sy - py * HEAD_HALF_W);
-        context.lineTo(sx - px * HALF_W, sy - py * HALF_W);
-        context.lineTo(x1 - px * HALF_W, y1 - py * HALF_W);
-        context.closePath();
-        context.fill();
-        context.stroke();
+        Arrow.draw(context, x1, y1, x2, y2, {
+            color: Helper.FOLD_AMBER,
+            variant: 'mountain',
+            width: 2.5,
+            headLength: 20,
+            headWidth: 16,
+        });
     }
 
     // Logic begins here
@@ -660,6 +620,16 @@ export class Helper {
         const adjust = adjustPts.length ? ` a ${adjustPts.join(' ')}` : '';
         const faces = this.rotateFaceCommentIds();
         const faceComment = faces.length ? ` // ${faces.join(' ')}` : '';
+        if ([this.firstX, this.firstY, this.currentX, this.currentY].every(Number.isFinite)) {
+            this.command.arrow = {
+                x1: this.firstX,
+                y1: this.firstY,
+                x2: this.currentX,
+                y2: this.currentY,
+                variant: axis.assignment === 'M' ? 'mountain' : 'valley',
+                color: Helper.FOLD_AMBER,
+            };
+        }
         this.command.command(`t 1000 r ${this.id(axis)} ${angle} ${pts.join(' ')}${adjust}${faceComment}`);
     }
 

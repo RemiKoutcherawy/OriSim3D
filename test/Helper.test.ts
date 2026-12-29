@@ -854,6 +854,25 @@ describe("Helper Tests", () => {
     assertEquals(s0.select, true);
   });
 
+  it("fold gesture records its arrow for SVG export", () => {
+    const { model, command } = setup();
+    const helper = new Helper(model, command, null);
+    const s0 = model.segments[0];
+    s0.select = true;
+    s0.assignment = "M";
+    const p2 = model.points[2];
+    helper.down([p2], [], [], p2.xCanvas, p2.yCanvas);
+    helper.currentX = p2.xCanvas;
+    helper.currentY = -200;
+    helper.up([], [], []);
+
+    assertEquals(command.arrow.variant, "mountain");
+    assertEquals(command.arrow.x1, p2.xCanvas);
+    assertEquals(command.arrow.y1, p2.yCanvas);
+    assertEquals(command.arrow.x2, p2.xCanvas);
+    assertEquals(command.arrow.y2, -200);
+  });
+
   it("a drag on an end of the armed axis doesn't fold", () => {
     const { model, helper } = setup();
     const s0 = model.segments[0];

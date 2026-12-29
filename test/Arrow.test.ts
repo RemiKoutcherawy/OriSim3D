@@ -1,0 +1,46 @@
+import {Arrow} from '../js/Arrow.js';
+import {describe, it} from 'node:test';
+import {assert, assertEquals} from '@std/assert';
+
+describe('Arrow', () => {
+    it('builds a curved shaft and a triangular head', () => {
+        const geometry = Arrow.geometry(0, 0, 100, 0, {bend: 0.2});
+        assert(geometry);
+        assertEquals(geometry.points.length, 13);
+        assertEquals(geometry.head.length, 3);
+        assertEquals(geometry.head[0], {x: 100, y: 0});
+        assert(geometry.points.some((point) => Math.abs(point.y) > 1));
+    });
+
+    it('distinguishes valley and mountain styles', () => {
+        const valley = Arrow.geometry(0, 0, 100, 0, {variant: 'valley'});
+        const mountain = Arrow.geometry(0, 0, 100, 0, {variant: 'mountain'});
+        assert(valley && mountain);
+        assertEquals(valley.headFill, '#111');
+        assertEquals(mountain.headFill, '#fff');
+        assert(valley.bend > 0);
+        assert(mountain.bend < 0);
+    });
+
+    it('draws fold-and-unfold as two vector arrows', () => {
+        const svg = Arrow.svg(0, 0, 100, 50, {variant: 'unfold'});
+        assertEquals((svg.match(/<path /g) ?? []).length, 2);
+        assertEquals((svg.match(/<polygon /g) ?? []).length, 2);
+        assert(svg.includes('fill="#fff"'));
+    });
+
+    it('includes the curve and head in its bounds', () => {
+        const bounds = Arrow.bounds(0, 0, 10, 0, {bend: 0.5});
+        assert(bounds);
+        assert(bounds.xMin <= 0);
+        assert(bounds.xMax >= 10);
+        assert(bounds.yMax > 0);
+        assert(bounds.yMin <= 0);
+    });
+
+    it('ignores a zero-length arrow', () => {
+        assertEquals(Arrow.geometry(1, 1, 1, 1), null);
+        assertEquals(Arrow.svg(1, 1, 1, 1), '');
+        assertEquals(Arrow.bounds(1, 1, 1, 1), null);
+    });
+});

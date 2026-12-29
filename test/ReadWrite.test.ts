@@ -300,4 +300,71 @@ describe("ReadWrite", () => {
         assertEquals(counts.B > 0, true, 'has boundary edges');
         assertEquals(counts.U, 0, 'every edge in the file got a real assignment');
     });
+
+    it('buildSVG includes the current arrow and expands its bounds', () => {
+        const model = setupModelWithCanvasCoords();
+        const arrow = {x1: -50, y1: -40, x2: 200, y2: 180, variant: 'unfold', color: '#123456'};
+        const {width, height, content} = ReadWrite.buildSVG(model, arrow);
+        assertEquals(content.includes('<path'), true);
+        assertEquals(content.includes('#123456'), true);
+        assertEquals((content.match(/<polygon /g) ?? []).length >= 3, true);
+        assertEquals(width > 120 && height > 120, true);
+    });
+
+    it('cpToModel reads the public square fixture and modelToCp round-trips it', async () => {
+        const text = await Deno.readTextFile('test/fixtures/square.cp');
+        const model = ReadWrite.cpToModel(text);
+        assertEquals(model.points.length, 5);
+        assertEquals(model.segments.length, 6);
+        assertEquals(model.faces.length, 2);
+        assertEquals(model.segments.filter((s) => s.assignment === 'B').length, 4);
+        assertEquals(model.segments.filter((s) => s.assignment === 'M').length, 1);
+        assertEquals(model.segments.filter((s) => s.assignment === 'V').length, 1);
+        assertEquals(ReadWrite.modelToCp(model), text);
+
+        const filename = 'test/test.cp';
+        const written = await ReadWrite.writeCp(model, filename);
+        assertEquals(await Deno.readTextFile(filename), written);
+        await Deno.remove(filename);
+    });
+
+    it('cpToModel keeps a public faceless fixture editable and exportable', async () => {
+        const text = await Deno.readTextFile('test/fixtures/faceless.cp');
+        const model = ReadWrite.cpToModel(text);
+        assertEquals(model.faces.length, 0);
+        assertEquals(model.segments.length, 4);
+        assertEquals(ReadWrite.modelToCp(model), text);
+    });
+
+    it('cpToModel round-trips the public birdbase geometry within floating-point tolerance', async () => {
+        const text = await Deno.readTextFile('test/fixtures/birdbase.cp');
+        const model = ReadWrite.cpToModel(text);
+        const rows = (value: string) => value.trim().split(/\r?\n/).map((line) => {
+            const [type, ...coordinates] = line.trim().split(/\s+/);
+            return {type: Number(type), coordinates: coordinates.map(Number)};
+        });
+        const input = rows(text);
+        const output = rows(ReadWrite.modelToCp(model));
+        assertEquals(model.segments.length, input.length);
+        assertEquals(model.faces.length > 0, true);
+        assertEquals(output.length, input.length);
+        for (let i = 0; i < input.length; i++) {
+            assertEquals(output[i].type, input[i].type);
+            assertEquals(output[i].coordinates.length, input[i].coordinates.length);
+            for (let j = 0; j < input[i].coordinates.length; j++) {
+                assertEquals(Math.abs(output[i].coordinates[j] - input[i].coordinates[j]) < 1e-6, true);
+            }
+        }
+    });
+
+    it('loadText detects cp and maps auxiliary lines to type 4', async () => {
+        const text = await Deno.readTextFile('test/fixtures/square.cp');
+        const command = new Command(new Model());
+        assertEquals(ReadWrite.loadText(command, text), 'cp');
+        assertEquals(command.model.segments.length, 6);
+
+        const auxiliary = ReadWrite.cpToModel('9 0 0 10 10\n');
+        assertEquals(auxiliary.segments[0].assignment, 'F');
+        assertEquals(ReadWrite.modelToCp(auxiliary).startsWith('4 '), true);
+    });
 });

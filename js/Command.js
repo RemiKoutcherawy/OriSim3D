@@ -32,6 +32,7 @@ export class Command {
     // Optional 3D view (for svg export and other view-dependent commands)
     /** @type {{ modelView?: Float32Array, updateCanvasCoords?: () => void } | null} */
     view3d;
+    arrow;
 
     /**
      * @param {import('./Model.js').Model} model
@@ -54,6 +55,7 @@ export class Command {
         this.tpi = 0;
         this.tni = 1;
         this.frozenAxes.clear();
+        this.arrow = null;
         this.model.state = State.run;
     }
     get first() {
@@ -551,9 +553,10 @@ io('read', (cmd, filename) => ReadWrite.readFileAsText(filename).then((text) => 
 io('write instructions', (cmd, filename) => ReadWrite.writeFile(cmd.instructions.slice(0, cmd.cursor).join('\n'), filename).catch(console.error));
 io('writeSvg svg', (cmd, filename) => {
     cmd.view3d?.updateCanvasCoords?.();
-    ReadWrite.writeSVG(cmd.model, filename).catch(console.error);
+    ReadWrite.writeSVG(cmd.model, filename, cmd.arrow).catch(console.error);
 });
 io('writeFold fold', (cmd, filename) => ReadWrite.writeFold(cmd.model, filename).catch(console.error));
+io('writeCp cp', (cmd, filename) => ReadWrite.writeCp(cmd.model, filename).catch(console.error));
 io('writeDiagrams diagrams', (cmd, filename) => ReadWrite.writeDiagrams(cmd.steps(), filename).catch(console.error));
 
 // Toggles
