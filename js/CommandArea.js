@@ -17,9 +17,10 @@ export class CommandArea {
             // Insert at the end
             this.textarea.value += `${text}\n`;
         }
-        // Scroll to the end
+        // Scroll to the end, without taking the focus: the m and v keys mark creases,
+        // and on a tablet the on-screen keyboard would open at each fold
         this.textarea.selectionStart = this.textarea.selectionEnd = this.textarea.value.length;
-        this.textarea.focus();
+        this.textarea.scrollTop = this.textarea.scrollHeight;
     }
 
     keydown = function (e) {

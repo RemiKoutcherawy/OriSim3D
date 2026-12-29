@@ -27,3 +27,30 @@
 
 [Origami Editor 3D](https://sourceforge.net/projects/origamieditor3d/)
 
+## Reproduire un diagramme du livre papier
+
+Garder le livre à côté de l'écran. Une étape du livre correspond en général à un geste.
+
+1. **Tracer le pli.** Glisser d'un point à un autre trace le pli qui passe par les deux points,
+   ou, s'ils sont déjà reliés, celui qui les amène l'un sur l'autre. Glisser d'un pli à un autre
+   trace leur bissectrice.
+2. **Choisir l'axe.** Cliquer sur le pli : il devient rouge.
+3. **Plier.** Glisser vers l'axe une face qui le borde. Tout le papier relié à cette face, d'un
+   côté de l'axe, se colore puis tourne avec elle. Il n'y a rien à sélectionner.
+4. **Régler l'angle.** Il s'aimante à 45°, 90°, 135° et 180°. Pour un angle au degré près, appuyer
+   sur Maj une fois le glisser commencé, ou activer le bouton **Angle libre**.
+5. **Marquer montagne ou vallée.** Survoler un pli et taper `m` ou `v`, ou cliquer sur le pli puis
+   sur les boutons **M** ou **V**. Recommencer, ou utiliser **Effacer**, retire la marque.
+6. **Revenir en arrière.** Ctrl+Z, les boutons ou le curseur des étapes.
+7. **Exporter.** Menu Fichier, puis Exporter. « Exporter instruction » garde le modèle complet.
+
+À savoir :
+
+* Au bord ouvert d'une pile, seule la couche saisie se plie. Au bord d'une pliure, les couches
+  reliées par cette pliure suivent ensemble.
+* Si le pli ne sépare pas le papier en deux, seule la face saisie tourne. Pour choisir soi-même,
+  cliquer d'abord sur les faces à plier : la sélection remplace le calcul automatique.
+* Dans la vue 2D, la molette ou deux doigts zooment ; glisser hors du papier, ou avec le bouton
+  droit, déplace la vue ; un double-clic hors du papier la recadre.
+* Édition > Labels affiche les numéros des points, plis et faces, utiles pour la console.
+* Le menu « Plis de base » propose des bases prêtes à l'emploi.

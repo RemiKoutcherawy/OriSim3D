@@ -321,7 +321,7 @@ export class Model {
                 }
             }
             Model.splitSegment(segment, last, inter);
-            this.addSegment(inter, current);
+            this.addSegment(inter, current).assignment = segment.assignment;
         }
         return inter;
     }
@@ -361,7 +361,7 @@ export class Model {
         // Reduce segment s to [a, p]
         Model.splitSegment(s, a, p);
         // And add a new segment p,b
-        this.addSegment(p, b);
+        this.addSegment(p, b).assignment = s.assignment;
         return s;
     }
 
@@ -631,6 +631,38 @@ export class Model {
             if (s && Model.incidentFaces(this, s).includes(faceB)) segs.push(s);
         }
         return segs;
+    }
+
+    // Is the segment [a, b] on the fold line, the axis extended in 3d?
+    onFoldLine(a, b, axis) {
+        return [a, b].every((p) => Vector3.pointLineDistance(p, axis.p1, axis.p2) < 1);
+    }
+
+    // Border of `face` lying on the fold line: the axis itself, or the same crease on
+    // another layer or further along the line
+    hinge(face, axis) {
+        const borders = face.points
+            .map((p, i, pts) => this.getSegment(p, pts[(i + 1) % pts.length]))
+            .filter((s) => s && this.onFoldLine(s.p1, s.p2, axis));
+        return borders.includes(axis) ? axis : borders[0];
+    }
+
+    // Faces moving with `face` when folding along axis: all the paper reached without
+    // crossing the fold line. Neighbours come from the crease pattern, but the line is
+    // taken in 3d: through folded layers, one fold is several lines on the flat pattern.
+    // When the crease does not separate the paper, only `face` is returned.
+    mobileFaces(face, axis) {
+        const mobile = new Set([face]);
+        for (const current of mobile) {
+            current.points.forEach((p, i, pts) => {
+                const next = pts[(i + 1) % pts.length];
+                if (this.onFoldLine(p, next, axis)) return;
+                Model.incidentFaces(this, this.getSegment(p, next)).forEach((f) => mobile.add(f));
+            });
+        }
+        const sides = Model.incidentFaces(this, this.hinge(face, axis));
+        if (sides.length === 2 && sides.every((f) => mobile.has(f))) return [face];
+        return [...mobile];
     }
 
     // Move a list of points by dx,dy,dz

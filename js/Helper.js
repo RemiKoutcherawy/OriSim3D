@@ -8,6 +8,8 @@ const CLICK_PX_MOUSE = 12;
 const CLICK_PX_TOUCH = 24;
 // A fingertip covers far more pixels than a cursor: widen the pick radii accordingly
 const PICK_FACTOR_TOUCH = 2;
+const SNAP_ANGLE = 45;
+const ASSIGN_COMMANDS = {M: 'mountain', V: 'valley', U: 'unassign'};
 
 export class Helper {
     constructor(model, command, view3d, view2d) {
@@ -20,6 +22,9 @@ export class Helper {
         this.touchTime = 0;
         this.lastClickPoints = [];
         this.pointerType = 'mouse';
+        // Folds snap to multiples of 45° unless Shift is down or the free angle button is on
+        this.shiftKey = false;
+        this.freeAngle = false;
         // Mouse coordinates, first and current
         this.firstX = this.firstY = this.currentX = this.currentY = undefined;
         this.pointers = new Map();
@@ -54,11 +59,20 @@ export class Helper {
         if (canvas2d) {
             canvas2d.addEventListener('pointerdown', (event) => {
                 try { canvas2d.setPointerCapture(event.pointerId); } catch { /* ignore */ }
-                this.down2d(event);
+                if (!this.pinchDown(event)) this.down2d(event);
             });
-            canvas2d.addEventListener('pointermove', (event) => this.move2d(event));
-            canvas2d.addEventListener('pointerup', (event) => this.up2d(event));
-            canvas2d.addEventListener('pointercancel', (event) => this.out(event));
+            canvas2d.addEventListener('pointermove', (event) => {
+                if (!this.pinchMove(event)) this.move2d(event);
+            });
+            canvas2d.addEventListener('pointerup', (event) => {
+                if (!this.pinchUp(event)) this.up2d(event);
+            });
+            canvas2d.addEventListener('pointercancel', (event) => {
+                this.pinchUp(event);
+                this.out(event);
+            });
+            canvas2d.addEventListener('wheel', (event) => this.wheel2d(event), {passive: true});
+            canvas2d.addEventListener('contextmenu', (event) => {event.preventDefault();});
         }
         this.out();
     }
@@ -90,10 +104,30 @@ export class Helper {
     }
 
     keydown(event) {
-        if (!(event.ctrlKey || event.metaKey)) return;
         const key = event.key.toLowerCase();
+        if (!(event.ctrlKey || event.metaKey)) {
+            const typing = /^(input|textarea)$/i.test(event.target?.tagName ?? '');
+            if (!typing && !event.altKey && (key === 'm' || key === 'v')) this.assign(key.toUpperCase());
+            return;
+        }
         if (key === 'y' || (key === 'z' && event.shiftKey)) this.command.command('redo');
         else if (key === 'z') this.command.command('undo');
+    }
+
+    // Mark a crease 'M', 'V' or 'U'; the same mark twice clears it.
+    // The hovered crease wins over the armed axis, unless the axis is in the hovered stack.
+    assign(assignment, segment = this.creaseToAssign()) {
+        if (!segment) return;
+        const next = segment.assignment === assignment ? 'U' : assignment;
+        if (next === segment.assignment) return;
+        this.command.command(`${ASSIGN_COMMANDS[next]} ${this.id(segment)}`);
+        this.runQueuedNow();
+    }
+
+    creaseToAssign() {
+        const hovered = this.model.segments.filter(s => s.hover);
+        const axis = this.selectedAxis();
+        return !hovered.length || hovered.includes(axis) ? axis : hovered[0];
     }
 
     // Helper method to get formatted object string id (e.g. 'p0', 's1', 'f2')
@@ -279,10 +313,16 @@ export class Helper {
         return segs;
     }
 
+    // Fold angle for the current pull: snapped, or to the degree when free
+    rotationLabel(s, refX, refY, x, y) {
+        const step = this.freeAngle || this.shiftKey ? 1 : SNAP_ANGLE;
+        return Math.round(this.pullAngle(s, refX, refY, x, y) / step) * step || 0; // no -0
+    }
+
     // Signed rotation angle (degrees) when pulling the reference point (where
     // the drag started) toward the axis, proportional to how far it went: the
-    // grabbed point reaching the axis is 180°
-    rotationLabel(s, refX, refY, x, y) {
+    // grabbed point reaching the axis, or going past it, is 180°
+    pullAngle(s, refX, refY, x, y) {
         const p1 = this.canvasPoint(s.p1), p2 = this.canvasPoint(s.p2);
         const dx = p2.xf - p1.xf, dy = p2.yf - p1.yf;
         const len = Math.hypot(dx, dy);
@@ -290,10 +330,8 @@ export class Helper {
         const distance = (px, py) => ((px - p1.xf) * dy - (py - p1.yf) * dx) / len;
         const distFirst = distance(refX, refY);
         if (Math.abs(distFirst) < 1e-6) return 0;
-        const ratio = Math.max(-1, Math.min(1, distance(x, y) / distFirst));
-        let angle = (1 - ratio) * 180 * Math.sign(distFirst);
-        angle = Math.round(angle / 10) * 10;
-        return Math.abs(angle) < 10 ? 0 : angle;
+        const ratio = Math.max(0, Math.min(1, distance(x, y) / distFirst));
+        return (1 - ratio) * 180 * Math.sign(distFirst);
     }
 
     move(points, segments, faces, x, y) {
@@ -313,6 +351,7 @@ export class Helper {
         const axis = this.selectedAxis();
         if (axis && this.canFoldOn(axis)) {
             this.label = this.angleFor(axis);
+            if (this.label && this.downFace) this.foldFaces(axis).forEach(f => { f.hover = true; });
         }
     }
 
@@ -472,6 +511,10 @@ export class Helper {
             this.foldAlong(axis, this.angleFor(axis));
             return;
         }
+        // Too short a pull to reach the first snapped angle: no fold, and no crease either
+        const axis = this.selectedAxis();
+        if (axis && this.canFoldOn(axis)
+            && Math.abs(this.pullAngle(axis, this.firstX, this.firstY, this.currentX, this.currentY)) >= 5) return;
         if (this.splitSegments()) return;
         if (!this.downFace.select) this.fromFaceClick();
     }
@@ -481,9 +524,9 @@ export class Helper {
         return this.rotationLabel(axis, this.firstX, this.firstY, this.currentX, this.currentY);
     }
 
-    /** A face hinges on one of its borders, a point on any axis it isn't an end of. */
+    /** A face hinges on one of its borders lying on the axis line, a point on any axis it isn't an end of. */
     canFoldOn(axis) {
-        if (this.downFace) return this.faceBorderSegments(this.downFace).includes(axis);
+        if (this.downFace) return !!this.model.hinge(this.downFace, axis);
         if (this.downPoint) return this.downPoint !== axis.p1 && this.downPoint !== axis.p2;
         return false;
     }
@@ -626,14 +669,17 @@ export class Helper {
         this.runQueuedNow();
     }
 
+    // Selected faces plus the dragged one; with no selection, the whole side of the
+    // paper held by the dragged face
+    foldFaces(axis) {
+        const faces = new Set(this.model.faces.filter(f => f.select));
+        if (!this.downFace) return [...faces];
+        if (!faces.size) return this.model.mobileFaces(this.downFace, axis);
+        return [...faces.add(this.downFace)];
+    }
+
     rotatePointIds(axis) {
-        const pts = new Set();
-        this.model.faces.filter(f => f.select).forEach(f => {
-            f.points.forEach(p => pts.add(p));
-        });
-        if (this.downFace) {
-            this.downFace.points.forEach(p => pts.add(p));
-        }
+        const pts = new Set(this.foldFaces(axis).flatMap(f => f.points));
         if (this.downPoint) pts.add(this.downPoint);
         // Axis endpoints don't move when rotating around that axis
         pts.delete(axis.p1);
@@ -648,17 +694,15 @@ export class Helper {
             .map(p => this.id(p))
             .filter(id => !rotated.has(id));
     }
-    rotateFaceCommentIds() {
-        const faces = new Set(this.model.faces.filter(f => f.select));
-        if (this.downFace) faces.add(this.downFace);
-        return [...faces].map(f => this.id(f));
+    rotateFaceCommentIds(axis) {
+        return this.foldFaces(axis).map(f => this.id(f));
     }
 
     rotatePoints(axis, angle) {
         const pts = this.rotatePointIds(axis);
         const adjustPts = this.adjustPointIds(pts);
         const adjust = adjustPts.length ? ` a ${adjustPts.join(' ')}` : '';
-        const faces = this.rotateFaceCommentIds();
+        const faces = this.rotateFaceCommentIds(axis);
         const faceComment = faces.length ? ` // ${faces.join(' ')}` : '';
         this.command.command(`t 1000 r ${this.id(axis)} ${angle} ${pts.join(' ')}${adjust}${faceComment}`);
     }
@@ -692,11 +736,26 @@ export class Helper {
         this.setPointerType(event);
         const {xf, yf} = this.event2d(event);
         const {points, segments, faces} = this.search2d(xf, yf);
-        this.down(points, segments, faces, xf, -yf); // Note inverse y coordinate (drawing space)
+        // Middle or right button, or outside the paper: move the view
+        this.panning = event.button > 0 || (points.length === 0 && segments.length === 0 && faces.length === 0);
+        this.panned = false;
+        if (this.panning) this.panFrom = {x: event.clientX, y: event.clientY};
+        if (event.button > 0) this.down([], [], [], xf, -yf);
+        else this.down(points, segments, faces, xf, -yf); // Note inverse y coordinate (drawing space)
     }
     // Move on flat 2d
     move2d(event) {
         this.currentCanvas = '2d';
+        this.shiftKey = !!event.shiftKey;
+        if (this.panning && event.buttons > 0) {
+            const dx = event.clientX - this.panFrom.x, dy = event.clientY - this.panFrom.y;
+            // Still a click
+            if (!this.panned && Math.hypot(dx, dy) < this.clickThreshold()) return;
+            this.view2d.pan(dx, dy);
+            this.panFrom = {x: event.clientX, y: event.clientY};
+            this.panned = true;
+            return;
+        }
         const {xf, yf} = this.event2d(event);
         const {points, segments, faces} = this.search2d(xf, yf);
         this.move(points, segments, faces, xf, -yf);
@@ -705,7 +764,26 @@ export class Helper {
     up2d(event) {
         const {xf, yf} = this.event2d(event);
         const {points, segments, faces} = this.search2d(xf, yf);
-        this.up(points, segments, faces);
+        const {panning, panned} = this;
+        if (panned || event.button > 0) this.out();
+        else this.up(points, segments, faces);
+        this.panning = this.panned = false;
+        if (panning && !panned && !event.button) this.doubleClick2d();
+    }
+
+    doubleClick2d() {
+        if (Date.now() - this.touchTime < 400) this.view2d.resetZoom();
+        this.touchTime = Date.now();
+    }
+
+    wheel2d(event) {
+        this.zoom2d(Math.exp(-event.deltaY / 300), event.clientX, event.clientY);
+    }
+
+    // Zoom the flat view, the paper under clientX, clientY staying in place
+    zoom2d(ratio, clientX, clientY) {
+        const rect = this.view2d.canvas2d.getBoundingClientRect();
+        this.view2d.zoomAt(ratio, clientX - rect.left, clientY - rect.top);
     }
 
     // Canvas 3d. Overridable per-instance so tests can inject already-resolved
@@ -760,12 +838,15 @@ export class Helper {
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas);
         this.orbiting = event.button === 1 || event.shiftKey || (points.length === 0 && segments.length === 0 && faces.length === 0);
-        this.down(points, segments, faces, xCanvas, yCanvas);
+        // Turning the view must not fold or crease what is under the pointer
+        if (this.orbiting) this.down([], [], [], xCanvas, yCanvas);
+        else this.down(points, segments, faces, xCanvas, yCanvas);
     }
 
     // Move on 3d overlay
     move3d(event) {
         this.currentCanvas = '3d';
+        this.shiftKey = !!event.shiftKey;
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
         const contextFace = this.downFace || undefined;
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas, contextFace);
@@ -815,6 +896,11 @@ export class Helper {
         return Math.hypot(a.x - b.x, a.y - b.y);
     }
 
+    pinchMiddle() {
+        const [a, b] = [...this.pointers.values()];
+        return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2};
+    }
+
     pinchDown(event) {
         if (event.pointerType !== 'touch') return false;
         this.pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
@@ -824,6 +910,7 @@ export class Helper {
         this.out();
         this.model.hover2d3d([], [], []);
         this.pinchDistance = this.pinchSpread();
+        this.pinchCenter = this.pinchMiddle();
         return true;
     }
 
@@ -833,7 +920,15 @@ export class Helper {
         if (!this.pinching) return false;
         if (this.pointers.size < 2) return true;
         const distance = this.pinchSpread();
-        if (this.pinchDistance > 0 && distance > 0) this.zoom3d(this.view3d.scale * distance / this.pinchDistance);
+        const ratio = this.pinchDistance > 0 && distance > 0 ? distance / this.pinchDistance : 1;
+        if (this.currentCanvas === '2d') {
+            const {x, y} = this.pinchMiddle();
+            this.view2d.pan(x - this.pinchCenter.x, y - this.pinchCenter.y);
+            this.zoom2d(ratio, x, y);
+            this.pinchCenter = {x, y};
+        } else {
+            this.zoom3d(this.view3d.scale * ratio);
+        }
         this.pinchDistance = distance;
         return true;
     }

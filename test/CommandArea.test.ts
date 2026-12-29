@@ -55,7 +55,7 @@ describe("CommandArea", () => {
     assertEquals(textarea.value, "d 200 200\nsp p0\n");
     assertEquals(textarea.selectionStart, textarea.value.length);
     assertEquals(textarea.selectionEnd, textarea.value.length);
-    assertEquals(textarea.focused, true);
+    assertEquals(textarea.focused, false);
   });
 
   it("addLine only appends a newline when the last line already matches (echo)", () => {

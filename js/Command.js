@@ -527,6 +527,7 @@ on('o offset', (cmd) => cmd.model.offset(Number.parseFloat(cmd.next()) / 10, cmd
 on('order', order);
 on('mountain mv', (cmd) => cmd.tokens('s').forEach((s) => { s.assignment = 'M'; }));
 on('valley', (cmd) => cmd.tokens('s').forEach((s) => { s.assignment = 'V'; }));
+on('unassign', (cmd) => cmd.tokens('s').forEach((s) => { s.assignment = 'U'; }));
 
 on('tx', turn('x'));
 on('ty', turn('y'));

@@ -1,7 +1,7 @@
 import { View2d } from "../js/View2d.js";
 import { Model } from "../js/Model.js";
 import { describe, it } from "node:test";
-import { assertEquals } from "@std/assert";
+import { assertAlmostEquals, assertEquals } from "@std/assert";
 
 describe("View2d", () => {
     const calls: { method: string; args: unknown[] }[] = [];
@@ -40,6 +40,26 @@ describe("View2d", () => {
 
     // deno-lint-ignore no-explicit-any
     const view2d = new View2d(model, mockCanvas as any);
+
+    it("draws no text when labels are off", () => {
+        calls.length = 0;
+        model.labels = false;
+        view2d.drawModel();
+        assertEquals(calls.filter((c) => c.method === "fillText").length, 0);
+        model.labels = true;
+    });
+
+    it("zoomAt() keeps the drawing under the pointer in place, resetZoom() restores the fit", () => {
+        view2d.fit();
+        const { scale, xOffset, yOffset } = view2d;
+        const xf = (100 - xOffset) / scale, yf = (50 - yOffset) / scale;
+        view2d.zoomAt(2, 100, 50);
+        assertEquals(view2d.scale, 2 * scale);
+        assertAlmostEquals(xf * view2d.scale + view2d.xOffset, 100);
+        assertAlmostEquals(yf * view2d.scale + view2d.yOffset, 50);
+        view2d.resetZoom();
+        assertEquals([view2d.scale, view2d.xOffset, view2d.yOffset], [scale, xOffset, yOffset]);
+    });
 
     it("drawFaces renders face index and normal sign", () => {
         calls.length = 0;

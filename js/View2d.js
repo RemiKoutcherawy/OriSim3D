@@ -5,6 +5,11 @@ export class View2d {
     constructor(model, canvas2d) {
         this.model = model;
         this.canvas2d = canvas2d;
+        // User zoom and pan (canvas pixels), on top of the scale and center set by fit()
+        this.zoom = 1;
+        this.panX = this.panY = 0;
+        this.scale = 1;
+        this.xOffset = this.yOffset = 0;
 
         // Resize
         globalThis.addEventListener('resize', () => {
@@ -31,10 +36,10 @@ export class View2d {
         this.canvas2d.width = viewWidth - 2 * this.canvas2d.clientLeft;
         this.canvas2d.height = viewHeight - 2 * this.canvas2d.clientTop;
         // Compute scale to fit
-        const scale = Math.min(viewWidth / modelWidth, viewHeight / modelHeight) / 1.2;
+        const scale = this.zoom * Math.min(viewWidth / modelWidth, viewHeight / modelHeight) / 1.2;
         // Compute offset to center drawing
-        const xOffset = viewWidth / 2;
-        const yOffset = viewHeight / 2;
+        const xOffset = viewWidth / 2 + this.panX;
+        const yOffset = viewHeight / 2 + this.panY;
         // Kept so pointer events (Helper) can invert canvas pixels back to xf,yf
         this.scale = scale;
         this.xOffset = xOffset;
@@ -42,6 +47,26 @@ export class View2d {
 
         const context2d = this.canvas2d.getContext('2d');
         context2d.setTransform(scale, 0, 0, scale, xOffset, yOffset);
+    }
+
+    pan(dx, dy) {
+        this.panX += dx;
+        this.panY += dy;
+        this.fit();
+    }
+
+    // Zoom by ratio, the drawing under canvas pixel x,y staying in place
+    zoomAt(ratio, x, y) {
+        const zoom = Math.max(0.5, Math.min(10, this.zoom * ratio));
+        const k = zoom / this.zoom;
+        this.zoom = zoom;
+        this.pan((x - this.xOffset) * (1 - k), (y - this.yOffset) * (1 - k));
+    }
+
+    resetZoom() {
+        this.zoom = 1;
+        this.panX = this.panY = 0;
+        this.fit();
     }
 
     // Draw points
@@ -57,6 +82,7 @@ export class View2d {
             context2d.fill();
 
             // label
+            if (!this.model.labels) return;
             context2d.fillStyle = p.hover ? 'white' : 'black';
             const label = String(this.model.points.indexOf(p));
             context2d.fillText(label, xc - 4 * label.length, yc + 5);
@@ -81,6 +107,8 @@ export class View2d {
             context2d.strokeStyle = s.select ? 'red' : s.hover ? 'blue' : 'skyblue';
             context2d.stroke();
             context2d.setLineDash([]);
+            // Direction, index and angle only with the labels
+            if (!this.model.labels) return;
             // Add an arrow on p2
             const arrowLength = 20;
             const arrowAngle = Math.PI / 7;
@@ -137,6 +165,7 @@ export class View2d {
             context2d.closePath();
             context2d.fillStyle = f.hover ? 'lightcyan' : f.select ? 'pink' : 'lightblue';
             context2d.fill();
+            if (!this.model.labels) return;
 
             cx /= pts.length;
             cy /= pts.length;

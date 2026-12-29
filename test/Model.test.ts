@@ -3,6 +3,7 @@ import {Plane} from '../js/Plane.js';
 import {Point} from '../js/Point.js';
 import {Segment} from '../js/Segment.js';
 import {Face} from '../js/Face.js';
+import {Vector3} from '../js/Vector3.js';
 import { describe, it } from "node:test";
 import { assertEquals } from "@std/assert";
 
@@ -734,4 +735,63 @@ describe("Model", () => {
         assertEquals(incident.includes(f1), true);
         assertEquals(incident.includes(f2), true);
     });
+
+  // Sheet folded in half along x = 0, then creased through both layers
+  function foldedInHalf(a: number[], b: number[]) {
+    const model = new Model().init(200, 200);
+    model.splitCross2d(model.points[0], model.points[1]);
+    const half = model.segments.find((s) => s.p1.xf === 0 && s.p2.xf === 0)!;
+    model.rotate(half, 180, model.points.filter((p) => p.xf > 0));
+    model.splitAllFacesByPlane3d(Plane.by(new Vector3(a[0], a[1], 0), new Vector3(b[0], b[1], 0)));
+    const onCrease = (p: { x: number; y: number }) =>
+      Math.abs((b[0] - a[0]) * (p.y - a[1]) - (b[1] - a[1]) * (p.x - a[0])) < 1;
+    const axis = model.segments.find((s) =>
+      onCrease(s.p1) && onCrease(s.p2) && s.p1.xf <= 0 && s.p2.xf <= 0
+    )!;
+    const [f, g] = Model.incidentFaces(model, axis);
+    const flap = Math.abs(Face.area2dFlat(f.points)) < Math.abs(Face.area2dFlat(g.points)) ? f : g;
+    return { model, axis, flap };
+  }
+
+  it("mobileFaces() takes both layers of a corner on the folded edge", () => {
+    const { model, axis, flap } = foldedInHalf([-100, 200], [0, 100]);
+    const mobile = model.mobileFaces(flap, axis);
+    assertEquals(model.faces.length, 4);
+    assertEquals(mobile.length, 2);
+    // Both reach the top of the fold line, on either side of the sheet
+    assertEquals(mobile.every((f) => f.points.some((p: Point) => p.xf === 0 && p.yf === 200)), true);
+  });
+
+  it("mobileFaces() takes a single layer of a corner on the open edge", () => {
+    const { model, axis, flap } = foldedInHalf([-100, 200], [-200, 100]);
+    assertEquals(model.mobileFaces(flap, axis), [flap]);
+  });
+
+  it("mobileFaces() falls back to the face when the crease does not separate the paper", () => {
+    const model = new Model().init(200, 200);
+    const [p0, p1, p2, p3] = model.points;
+    model.splitBy2d(p0, p2);
+    model.splitBy2d(p1, p3);
+    const center = model.getPoint(0, 0)!;
+    // Folding along a half diagonal, whose other half is bent out of line
+    p2.z = 100;
+    const axis = model.getSegment(p0, center)!;
+    const face = Model.incidentFaces(model, axis)[0];
+    assertEquals(model.mobileFaces(face, axis), [face]);
+    p2.z = 0;
+    assertEquals(model.mobileFaces(face, axis).length, 2);
+    assertEquals(p3.xf, -200);
+  });
+
+  it("splitting a marked crease keeps the mark on both halves", () => {
+    const model = new Model().init(200, 200);
+    const [p0, p1, p2, p3] = model.points;
+    model.splitBy2d(p0, p2);
+    model.getSegment(p0, p2)!.assignment = "M";
+    model.splitBy2d(p1, p3);
+    const center = model.getPoint(0, 0)!;
+    assertEquals([p0, p2, p1].map((p) => model.getSegment(p, center)!.assignment), ["M", "M", "U"]);
+    model.splitSegmentByRatio2d(model.getSegment(p0, center)!, 0.5);
+    assertEquals(model.segments.filter((s) => s.assignment === "M").length, 3);
+  });
 });

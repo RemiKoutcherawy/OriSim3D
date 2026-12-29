@@ -40,6 +40,12 @@
     #runBtn:hover{background:#eef1f4}
     #runBtn[aria-pressed="true"] .play,#runBtn[aria-pressed="false"] .pause{display:none}
     #timelineBar{position:absolute;top:8px;left:192px;z-index:10;display:flex;align-items:center;gap:8px;padding:6px 10px;background:#f6f8fa;border:1px solid black;border-radius:6px}
+    #assignBar{position:absolute;top:54px;left:54px;z-index:9;display:flex;gap:4px}
+    #assignBar button{min-width:38px;height:38px;padding:0 10px;font:14px sans-serif;color:#1f2328;background:#f6f8fa;border:1px solid black;border-radius:6px;cursor:pointer}
+    #assignBar button:hover{background:#eef1f4}
+    #assignBar button[aria-pressed="true"]{background:#1f2328;color:#fff}
+    /* Wide screens: on the toolbar row, clear of the paper */
+    @media (min-width:880px){#assignBar{top:8px;left:605px}}
     #timeline{width:clamp(80px,calc(100vw - 300px),320px)}
     #timelineLabel{font:14px sans-serif;min-width:3.5em}
     #burger span{display:block;width:22px;height:2px;margin:4px 0;background:#1f2328;transition:.15s}
@@ -88,17 +94,23 @@
   <input type="range" id="timeline" min="0" max="0" value="0" aria-label="Étapes">
   <span id="timelineLabel">0/0</span>
 </div>
+<div id="assignBar">
+  <button type="button" data-assign="M" title="Marquer le pli en montagne (touche M)">M</button>
+  <button type="button" data-assign="V" title="Marquer le pli en vallée (touche V)">V</button>
+  <button type="button" data-assign="U" title="Effacer la marque du pli">Effacer</button>
+  <button type="button" id="freeAngleBtn" aria-pressed="false" title="Plier sans aimantation (touche Maj pendant le glisser)">Angle libre</button>
+</div>
 <nav id="nav">
-<!--  <details name="nav-menu">-->
-<!--    <summary>Plis de base<span class="chev">›</span></summary>-->
-<!--    <button type="button" data-load="all-folds">Tous les plis de base</button>-->
-<!--    <button type="button" data-load="squash-fold">Squash fold</button>-->
-<!--    <button type="button" data-load="rabbit-ear-fold">Rabbit-ear fold</button>-->
-<!--    <button type="button" data-load="reverse-fold">Reverse fold</button>-->
-<!--    <button type="button" data-load="square-base">Square base</button>-->
-<!--    <button type="button" data-load="triangle-base">Triangle base</button>-->
-<!--    <button type="button" data-load="petal-fold">Petal fold</button>-->
-<!--  </details>-->
+  <details name="nav-menu">
+    <summary>Plis de base<span class="chev">›</span></summary>
+    <button type="button" data-load="all-folds">Tous les plis de base</button>
+    <button type="button" data-load="squash-fold">Squash fold</button>
+    <button type="button" data-load="rabbit-ear-fold">Rabbit-ear fold</button>
+    <button type="button" data-load="reverse-fold">Reverse fold</button>
+    <button type="button" data-load="square-base">Square base</button>
+    <button type="button" data-load="triangle-base">Triangle base</button>
+    <button type="button" data-load="petal-fold">Petal fold</button>
+  </details>
 
   <details name="nav-menu">
     <summary>Exemples<span class="chev">›</span></summary>
@@ -191,6 +203,14 @@
     loop();
 
     document.getElementById('runBtn').addEventListener('click', () => command.command(command.playing ? 'pause' : 'run'));
+
+    document.querySelectorAll('button[data-assign]').forEach(btn => {
+      btn.addEventListener('click', () => helper.assign(btn.dataset.assign));
+    });
+    document.getElementById('freeAngleBtn').addEventListener('click', (e) => {
+      helper.freeAngle = !helper.freeAngle;
+      e.currentTarget.setAttribute('aria-pressed', String(helper.freeAngle));
+    });
 
     // Add button actions
     document.querySelectorAll('button[data-load]').forEach(btn => {

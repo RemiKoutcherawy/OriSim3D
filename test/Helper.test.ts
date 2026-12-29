@@ -4,6 +4,8 @@ import { Helper } from "../js/Helper.js";
 import { Point } from "../js/Point.js";
 import { Segment } from "../js/Segment.js";
 import { Face } from "../js/Face.js";
+import { Plane } from "../js/Plane.js";
+import { Vector3 } from "../js/Vector3.js";
 
 import { describe, it } from "node:test";
 import { assertEquals } from "@std/assert";
@@ -220,6 +222,130 @@ describe("Helper Tests", () => {
     helper.currentY = 0;
     helper.up([p0], [], []);
     assertEquals(cmd[0], "parallel2d s0 p0");
+  });
+
+  it("fold angles snap to 45°, Shift or the free angle button give the exact degree", () => {
+    const { model, helper } = setup();
+    const s0 = model.segments[0];
+    const angle = (y: number) => helper.rotationLabel(s0, 0, 0, 0, y);
+    assertEquals([-10, -40, -50, -100, -150, -200].map(angle), [0, -45, -45, -90, -135, -180]);
+    assertEquals(angle(-400), -180); // dropped past the axis, where the flap lands
+    helper.shiftKey = true;
+    assertEquals(angle(-40), -36);
+    helper.shiftKey = false;
+    helper.freeAngle = true;
+    assertEquals(angle(-40), -36);
+  });
+
+  it("a pull below the first snapped angle neither folds nor creases", () => {
+    const { model, command, helper } = setup();
+    model.segments[0].select = true;
+    const cmd = captureCmd(command);
+    helper.down([], [], [model.faces[0]], 0, 0);
+    helper.move([], [], [], 0, -15);
+    helper.up([], [], [model.faces[0]]);
+    assertEquals(cmd, []);
+  });
+
+  it("dragging one face folds its whole side, a selected face restores the manual choice", () => {
+    const { model, helper } = setup();
+    const [p0, p1, p2, p3] = model.points;
+    model.splitBy2d(p0, p2);
+    model.splitBy2d(p1, p3);
+    const axis = model.getSegment(p0, model.getPoint(0, 0)!)!;
+    const [face] = Model.incidentFaces(model, axis);
+    helper.down([], [], [face], 0, 0);
+    // Two triangles on this side of the diagonal: one corner besides the axis line
+    assertEquals(helper.foldFaces(axis).length, 2);
+    const other = helper.foldFaces(axis).find((f: Face) => f !== face)!;
+    face.select = true;
+    assertEquals(helper.foldFaces(axis), [face]);
+    assertEquals(other.select, false);
+  });
+
+  it("m and v mark the hovered crease, twice clears, and undo works", () => {
+    const { model, command, helper } = setup();
+    const cmd = captureCmd(command);
+    const press = (key: string, tagName = "BODY") => helper.keydown({ key, target: { tagName } });
+    press("m");
+    assertEquals(cmd, []);
+    model.segments[1].hover = true;
+    press("m", "TEXTAREA");
+    assertEquals(cmd, []);
+    press("m");
+    assertEquals(model.segments[1].assignment, "M");
+    press("v");
+    assertEquals(model.segments[1].assignment, "V");
+    press("v");
+    assertEquals(model.segments[1].assignment, "U");
+    assertEquals(cmd, ["mountain s1", "valley s1", "unassign s1"]);
+    command.command("undo");
+    assertEquals(model.segments[1].assignment, "V");
+  });
+
+  it("the buttons mark the armed axis when nothing is hovered", () => {
+    const { model, helper } = setup();
+    model.segments[2].select = true;
+    helper.assign("V");
+    assertEquals(model.segments[2].assignment, "V");
+    helper.assign("U");
+    helper.assign("U");
+    assertEquals(model.segments[2].assignment, "U");
+  });
+
+  it("2d view: drag outside the paper pans, two fingers zoom, neither creases", () => {
+    const { model, command, helper } = setup();
+    const cmd = captureCmd(command);
+    const calls: (string | number)[][] = [];
+    helper.view2d = {
+      scale: 1, xOffset: 0, yOffset: 0,
+      canvas2d: { getBoundingClientRect: () => ({ left: 0, top: 0 }) },
+      pan: (x: number, y: number) => calls.push(["pan", x, y]),
+      zoomAt: (r: number, x: number, y: number) => calls.push(["zoom", r, x, y]),
+    };
+    const at = (x: number, y: number, more = {}) => ({ clientX: x, clientY: y, button: 0, buttons: 1, ...more });
+    model.points[0].select = true;
+    helper.down2d(at(300, 0));
+    helper.move2d(at(305, 0)); // still a click
+    helper.move2d(at(330, 0));
+    helper.up2d(at(330, 0));
+    assertEquals(calls, [["pan", 30, 0]]);
+    assertEquals(model.points[0].select, true);
+
+    calls.length = 0;
+    const touch = (id: number, x: number) => at(x, 0, { pointerId: id, pointerType: "touch" });
+    if (!helper.pinchDown(touch(1, -50))) helper.down2d(touch(1, -50));
+    assertEquals(helper.pinchDown(touch(2, 50)), true);
+    assertEquals(helper.pinchMove(touch(2, 150)), true);
+    assertEquals(calls, [["pan", 50, 0], ["zoom", 2, 50, 0]]);
+    assertEquals([helper.pinchUp(touch(1, -50)), helper.pinchUp(touch(2, 150))], [true, true]);
+    assertEquals(cmd, []);
+  });
+
+  it("a face folds on a crease lying under the armed one, on another layer", () => {
+    const { model, helper } = setup();
+    model.splitCross2d(model.points[0], model.points[1]);
+    const half = model.segments.find((s) => s.p1.xf === 0 && s.p2.xf === 0)!;
+    model.rotate(half, 180, model.points.filter((p) => p.xf > 0));
+    model.splitAllFacesByPlane3d(Plane.by(new Vector3(-100, 200, 0), new Vector3(-200, 100, 0)));
+    const [axis, twin] = model.segments.filter((s) =>
+      Math.abs(s.p1.x - s.p1.y + 300) < 1 && Math.abs(s.p2.x - s.p2.y + 300) < 1
+    );
+    const flap = Model.incidentFaces(model, twin).find((f: Face) => f.points.length === 3)!;
+    helper.down([], [], [flap], 0, 0);
+    assertEquals(model.hinge(flap, axis), twin);
+    assertEquals(helper.canFoldOn(axis), true);
+    assertEquals(helper.foldFaces(axis), [flap]);
+  });
+
+  it("Shift + drag turns the 3d view without touching the paper", () => {
+    const { model, helper } = setup();
+    helper.eventCanvas3d = (e: { xCanvas: number; yCanvas: number }) => e;
+    helper.search3d = () => ({ points: [], segments: [], faces: [model.faces[0]] });
+    helper.down3d({ xCanvas: 0, yCanvas: 0, button: 0, shiftKey: true });
+    assertEquals([helper.orbiting, helper.downFace], [true, undefined]);
+    helper.down3d({ xCanvas: 0, yCanvas: 0, button: 0, shiftKey: false });
+    assertEquals([helper.orbiting, helper.downFace], [false, model.faces[0]]);
   });
 
   it("rotationLabel(): pulling the grabbed point toward the axis folds it", () => {

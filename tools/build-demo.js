@@ -61,6 +61,8 @@ async function main() {
     // falling back to models/cocotte.txt) must become inline <template> tags so
     // load(id) finds them via document.getElementById(id) and never calls fetch().
     const fetchedTemplates = [
+        ['all-folds', 'templates/all-folds.txt'],
+        ['squash-fold', 'templates/squash-fold.txt'],
         ['rabbit-ear-fold', 'templates/rabbit-ear-fold.txt'],
         ['reverse-fold', 'templates/reverse-fold.txt'],
         ['square-base', 'templates/square-base.txt'],
