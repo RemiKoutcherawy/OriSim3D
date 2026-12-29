@@ -393,9 +393,8 @@ describe("ReadWrite", () => {
         const text = await Deno.readTextFile('test/fixtures/square.cp');
         const command = new Command(new Model());
         assertEquals(ReadWrite.loadText(command, text), 'cp');
-        assertEquals(command.anim(), true, 'the 3d view is refreshed');
-        for (let i = 0; i < 100 && command.anim(); i++);
         assertEquals(command.model.segments.length, 6);
+        assertEquals(command.anim(), true, 'the 3d view is refreshed');
         // The front towards the viewer, whatever the order of the lines
         for (const lines of [text, text.trim().split('\n').reverse().join('\n')]) {
             const {faces} = ReadWrite.cpToModel(lines);
@@ -414,7 +413,6 @@ describe("ReadWrite", () => {
         const load = (text: string) => {
             const command = new Command(new Model());
             assertEquals(ReadWrite.loadText(command, text), 'cp');
-            for (let i = 0; i < 1000 && command.anim(); i++);
             return command;
         };
         const sheet = '1 0 0 400 0\n1 400 0 400 400\n1 400 400 0 400\n1 0 400 0 0\n';
@@ -452,10 +450,51 @@ describe("ReadWrite", () => {
             assertEquals(lengths(model), [1600, 4000, 3394]);
         });
 
+        it('draws creases meeting inside the sheet, none of them crossing it', () => {
+            const text = `${sheet}2 0 0 200 200\n2 400 0 200 200\n3 200 400 200 200\n`;
+            const {model, instructions} = load(text);
+            assertEquals(instructions.filter((line) => line.startsWith('path2d')).length, 1);
+            assertEquals(model.faces.length, 3);
+            assertEquals(lengths(model), [1600, 566, 200]);
+        });
+
+        it('draws a honeycomb, with coordinates rounded in the file', () => {
+            const rows = new Set<string>();
+            const inside = (v: number) => v > 0 && v < 400;
+            for (let i = 1; i < 6; i++) {
+                for (let j = 1; j < 5; j++) {
+                    const [x, y] = [i * 60, j * 40 * Math.sqrt(3) + (i % 2) * 20 * Math.sqrt(3)];
+                    const corner = (k: number) => [x + 40 * Math.cos(k * Math.PI / 3), y + 40 * Math.sin(k * Math.PI / 3)];
+                    for (let k = 0; k < 6; k++) {
+                        const ends = [corner(k), corner(k + 1)].sort((a, b) => a[0] - b[0] || a[1] - b[1]).flat();
+                        assertEquals(ends.every(inside), true);
+                        rows.add(`2 ${ends.map((v) => v.toFixed(2)).join(' ')}`);
+                    }
+                }
+            }
+            // The honeycomb has to hold to the sheet
+            const [x, y] = [60 - 40, 40 * Math.sqrt(3) + 20 * Math.sqrt(3)];
+            rows.add(`3 0 ${y.toFixed(2)} ${x} ${y.toFixed(2)}`);
+            rows.add(`3 340 ${y.toFixed(2)} 400 ${y.toFixed(2)}`);
+            const text = sheet + [...rows].join('\n');
+            const {model} = load(text);
+            // 20 cells, and the sheet around them in two parts
+            assertEquals(model.faces.length, 22);
+            assertEquals(model.faces.length, ReadWrite.cpToModel(text).faces.length);
+            assertEquals(lengths(model), lengths(ReadWrite.cpToModel(text)));
+        });
+
+        it('cuts the creases where they cross, when the file has no point there', () => {
+            const text = `${sheet}2 0 0 400 400\n3 400 0 0 400\n`;
+            const pattern = ReadWrite.cpToModel(text);
+            assertEquals([pattern.points.length, pattern.segments.length, pattern.faces.length], [5, 8, 4]);
+            assertEquals(load(text).model.faces.length, 4);
+        });
+
         it('keeps the pattern as it is when it cannot be drawn', () => {
-            const y = `${sheet}2 0 0 200 200\n2 400 0 200 200\n2 200 400 200 200\n`;
+            const deadEnd = `${sheet}2 0 0 200 200\n`;
             const triangle = '1 0 0 100 0\n1 100 0 0 100\n1 0 100 0 0\n';
-            for (const text of [y, triangle]) {
+            for (const text of [deadEnd, triangle]) {
                 assertEquals(ReadWrite.cpToInstructions(text), null);
                 const {model, instructions} = load(text);
                 assertEquals(instructions, []);

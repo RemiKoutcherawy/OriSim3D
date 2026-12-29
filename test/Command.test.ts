@@ -2,6 +2,7 @@ import { Model, State } from '../js/Model.js';
 import { Command } from '../js/Command.js';
 import { Point } from '../js/Point.js';
 import { Interpolator } from '../js/Interpolator.js';
+import { Vector3 } from '../js/Vector3.js';
 import { describe, it } from "node:test";
 import { assertEquals } from "@std/assert";
 
@@ -66,6 +67,32 @@ describe('Command', () => {
     });
 
     // Creases
+    it('command path2d cuts a face along a broken line', () => {
+        const cde = new Command(new Model().init(200, 200));
+        cde.command('path2d p0 0 50 p1').anim();
+        const {model} = cde;
+        assertEquals([model.points.length, model.segments.length, model.faces.length], [5, 6, 2]);
+        assertEquals(model.faces.map((f) => f.points.map((p: Point) => model.indexOf(p))), [[0, 1, 4], [1, 2, 3, 0, 4]]);
+        // Outside the sheet, crossing a side, on itself, or without its end: nothing changes
+        for (const line of ['path2d p2 0 300 p3', 'path2d p2 0 -100 p3', 'path2d p2 100 100 p2', 'path2d p2 0 100']) {
+            cde.command(line);
+            for (let i = 0; i < 5; i++) cde.anim();
+            assertEquals([model.points.length, model.faces.length], [5, 2], line);
+        }
+    });
+
+    it('command path2d places its points on the folded face', () => {
+        const cde = new Command(new Model().init(200, 200));
+        cde.command('by2d p0 p2\nr s4 90 p3\npath2d p2 -100 50 p0');
+        for (let i = 0; i < 10; i++) cde.anim();
+        const {points, faces} = cde.model;
+        assertEquals(faces.length, 3);
+        // Same distances to the three corners as on the pattern
+        for (const p of [points[0], points[2], points[3]]) {
+            assertEquals(Math.abs(Point.distance2d(points[4], p) - Vector3.distance(points[4], p)) < 1e-6, true);
+        }
+    });
+
     it('command by : by3d by2d', () => {
         cde.command('by3d P0 P2').anim();
         assertEquals(model.points.length, 4);

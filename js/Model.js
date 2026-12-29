@@ -423,6 +423,43 @@ export class Model {
         this.splitAllFacesBySegment2d(p1, p2);
     }
 
+    // Split the face holding a and b by a broken line going from a to b through new points inside it,
+    // where creases meet without any of them crossing the face
+    splitByPath2d(a, b, inner) {
+        const path = [a, ...inner, b];
+        // 0 when aligned, up to the rounding noise
+        const sides = (p, q, r) => {
+            const area = Segment.CCWFlat(p, q, r);
+            return Math.abs(area) < 0.01 ? 0 : Math.sign(area);
+        };
+        const isCrossing = (p, q, r, s) => sides(p, q, r) * sides(p, q, s) < 0 && sides(r, s, p) * sides(r, s, q) < 0;
+        const legs = (points) => points.slice(1).map((p, i) => [points[i], p]);
+        const inside = inner.length ? inner : [new Point((a.xf + b.xf) / 2, (a.yf + b.yf) / 2)];
+        if (a === b || inner.some((p) => this.getPoint(p.xf, p.yf))) return;
+        const face = this.faces.find(({points}) => points.includes(a) && points.includes(b)
+            && inside.every((p) => Face.contains2d({points}, p.xf, p.yf))
+            && !legs(path).some(([p, q]) => [...legs([...points, points[0]]), ...legs(path)]
+                .some(([r, s]) => isCrossing(p, q, r, s))));
+        if (!face) return;
+        const start = face.points.indexOf(a);
+        const points = [...face.points.slice(start), ...face.points.slice(0, start)];
+        const end = points.indexOf(b);
+        const left = [...points.slice(0, end + 1), ...inner.toReversed()];
+        const right = [...points.slice(end), a, ...inner];
+        if (Math.min(Math.abs(Face.area2dFlat(left)), Math.abs(Face.area2dFlat(right))) < 0.01) return;
+        // Origami: lift the new points onto the 3d face, from its widest corner
+        const corner = points.map((p, i) => [points.at(i - 1), p, points[(i + 1) % points.length]])
+            .reduce((m, c) => Math.abs(Segment.CCWFlat(...c)) > Math.abs(Segment.CCWFlat(...m)) ? c : m);
+        const [o, u, v] = corner;
+        const area = Segment.CCWFlat(o, u, v);
+        for (const p of inner) {
+            const ku = Segment.CCWFlat(o, p, v) / area, kv = Segment.CCWFlat(o, u, p) / area;
+            for (const k of ['x', 'y', 'z']) p[k] = o[k] + ku * (u[k] - o[k]) + kv * (v[k] - o[k]);
+            this.points.push(p);
+        }
+        this.commitSplit(face, left, right);
+    }
+
     // Split faces by a line perpendicular to [p1,p2] passing by point
     splitPerpendicular2d(s, point) {
         this.splitAllFacesBySegment2d(point, Segment.project2d(s, point));

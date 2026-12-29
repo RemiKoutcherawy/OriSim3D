@@ -59,49 +59,11 @@ function cpNumber(value) {
     return Number.isInteger(rounded) ? rounded.toFixed(1) : String(rounded);
 }
 
-function cpSplitEndpoints(model, segment) {
-    const dx = segment.p2.xf - segment.p1.xf;
-    const dy = segment.p2.yf - segment.p1.yf;
-    const length = Math.hypot(dx, dy);
-    if (!length) return [segment.p1, segment.p2];
-    const ux = dx / length;
-    const uy = dy / length;
-    const creases = model.segments.filter((candidate) => candidate.assignment !== 'B');
-    const group = [segment];
-    const used = new Set([segment]);
-    let changed = true;
-    while (changed) {
-        changed = false;
-        for (const candidate of creases) {
-            if (used.has(candidate)) continue;
-            const cdx = candidate.p2.xf - candidate.p1.xf;
-            const cdy = candidate.p2.yf - candidate.p1.yf;
-            const candidateLength = Math.hypot(cdx, cdy);
-            if (!candidateLength) continue;
-            const cross = Math.abs(dx * cdy - dy * cdx) / (length * candidateLength);
-            const distance = Math.abs(dx * (candidate.p1.yf - segment.p1.yf)
-                - dy * (candidate.p1.xf - segment.p1.xf)) / length;
-            if (cross > 1e-6 || distance > 1e-6) continue;
-            const connected = group.some((member) => [member.p1, member.p2].includes(candidate.p1)
-                || [member.p1, member.p2].includes(candidate.p2));
-            if (!connected) continue;
-            used.add(candidate);
-            group.push(candidate);
-            changed = true;
-        }
-    }
-    const start = {point: segment.p1, t: 0};
-    const projected = group.flatMap((member) => [member.p1, member.p2]).map((point) => ({
-        point,
-        t: ux * (point.xf - segment.p1.xf) + uy * (point.yf - segment.p1.yf),
-    }));
-    const first = projected.reduce((a, b) => a.t < b.t ? a : b, start);
-    const last = projected.reduce((a, b) => a.t > b.t ? a : b, start);
-    return [first.point, last.point];
-}
+// Files are not always precise: a little more than the tolerance of Model.getPoint()
+const CP_TOLERANCE = 0.02;
 
 // Position of a point strictly inside the segment ab, null when it is elsewhere
-function cpSegmentRatio(point, a, b, tolerance = 1e-6) {
+function cpSegmentRatio(point, a, b) {
     const dx = b.xf - a.xf;
     const dy = b.yf - a.yf;
     const length2 = dx * dx + dy * dy;
@@ -109,11 +71,8 @@ function cpSegmentRatio(point, a, b, tolerance = 1e-6) {
     const t = ((point.xf - a.xf) * dx + (point.yf - a.yf) * dy) / length2;
     if (t <= 1e-9 || t >= 1 - 1e-9) return null;
     const distance = Math.abs(dx * (point.yf - a.yf) - dy * (point.xf - a.xf)) / Math.sqrt(length2);
-    return distance <= tolerance ? t : null;
+    return distance <= CP_TOLERANCE ? t : null;
 }
-
-// Files are not always precise: a little more than the tolerance of Model.getPoint()
-const CP_TOLERANCE = 0.02;
 
 function cpSamePoint(a, b) {
     return Math.abs(a.xf - b.xf) + Math.abs(a.yf - b.yf) < CP_TOLERANCE;
@@ -121,7 +80,7 @@ function cpSamePoint(a, b) {
 
 // Is the line ab made of segments of the model, from end to end?
 function cpIsDrawn(model, a, b) {
-    const isOn = (p) => cpSamePoint(p, a) || cpSamePoint(p, b) || cpSegmentRatio(p, a, b, CP_TOLERANCE) !== null;
+    const isOn = (p) => cpSamePoint(p, a) || cpSamePoint(p, b) || cpSegmentRatio(p, a, b) !== null;
     const drawn = model.segments.filter((s) => isOn(s.p1) && isOn(s.p2))
         .reduce((sum, s) => sum + Segment.length2d(s), 0);
     return Math.abs(drawn - Point.distance2d(a, b)) < 3 * CP_TOLERANCE;
@@ -150,19 +109,166 @@ function cpLines(creases) {
     return lines.sort((a, b) => length(b) - length(a));
 }
 
-function expandCpFace(model, face) {
-    const expanded = [];
-    for (let i = 0; i < face.points.length; i++) {
-        const a = face.points[i];
-        const b = face.points[(i + 1) % face.points.length];
-        expanded.push(a);
-        const intermediates = model.points.flatMap((point) => {
-            const t = cpSegmentRatio(point, a, b);
-            return t === null ? [] : [{point, t}];
-        }).sort((a, b) => a.t - b.t);
-        for (const entry of intermediates) expanded.push(entry.point);
+// Cut the segments where they meet, whether the file has a point there or not
+function cpCutSegments(model) {
+    const {segments} = model;
+    const isOn = (p, s) => p === s.p1 || p === s.p2 || cpSegmentRatio(p, s.p1, s.p2) !== null;
+    const box = ({p1, p2}) => [Math.min(p1.xf, p2.xf), Math.min(p1.yf, p2.yf), Math.max(p1.xf, p2.xf), Math.max(p1.yf, p2.yf)];
+    const boxes = segments.map(box);
+    segments.forEach((a, i) => {
+        const [xMin, yMin, xMax, yMax] = boxes[i];
+        for (let j = i + 1; j < segments.length; j++) {
+            const b = segments[j];
+            if (boxes[j][0] > xMax || boxes[j][2] < xMin || boxes[j][1] > yMax || boxes[j][3] < yMin) continue;
+            if (isOn(a.p1, b) || isOn(a.p2, b) || isOn(b.p1, a) || isOn(b.p2, a)) continue;
+            const inter = Segment.intersectionFlat(a.p1, a.p2, b.p1, b.p2);
+            if (inter) model.addPoint(inter.xf, inter.yf, inter.xf, inter.yf, 0);
+        }
+    });
+    model.segments = [];
+    for (const {p1, p2, assignment} of segments) {
+        const cuts = model.points.map((point) => ({point, t: cpSegmentRatio(point, p1, p2)}))
+            .filter(({t}) => t !== null).sort((a, b) => a.t - b.t).map(({point}) => point);
+        [p1, ...cuts].forEach((p, i) => {
+            const piece = model.addSegment(p, cuts[i] ?? p2);
+            // A crease drawn over the border is still the border
+            if (piece.assignment !== 'B') piece.assignment = assignment;
+        });
     }
-    face.points = expanded.filter((point, i) => i === 0 || point !== expanded[i - 1]);
+}
+
+// Points linked to each point by a segment
+function cpNeighbours(segments) {
+    const neighbours = new Map();
+    const link = (a, b) => neighbours.set(a, (neighbours.get(a) ?? new Set()).add(b));
+    segments.forEach(({p1, p2}) => { link(p1, p2); link(p2, p1); });
+    return neighbours;
+}
+
+// The creases leading nowhere are not the side of a face
+function cpRemoveDeadEnds(neighbours) {
+    const ends = [...neighbours.keys()];
+    for (const p of ends) {
+        if (neighbours.get(p).size !== 1) continue;
+        const [q] = neighbours.get(p);
+        neighbours.get(p).delete(q);
+        neighbours.get(q).delete(p);
+        ends.push(q);
+    }
+}
+
+// Go around each face, always taking the next crease on the left. Counterclockwise, whatever the
+// order of the lines: the front towards the viewer. The outline comes out clockwise: left out.
+function cpFaces(segments) {
+    const neighbours = cpNeighbours(segments);
+    cpRemoveDeadEnds(neighbours);
+    const around = new Map([...neighbours].map(([p, set]) => [p, [...set].sort((a, b) =>
+        Math.atan2(a.yf - p.yf, a.xf - p.xf) - Math.atan2(b.yf - p.yf, b.xf - p.xf))]));
+    const faces = [];
+    for (const [start, set] of neighbours) {
+        for (const first of [...set]) {
+            const points = [];
+            let [p, q] = [start, first];
+            // Each side of a crease is used once
+            while (neighbours.get(p).delete(q)) {
+                points.push(p);
+                const turn = around.get(q);
+                [p, q] = [q, turn.at(turn.indexOf(p) - 1)];
+            }
+            if (points.length > 2 && Face.area2dFlat(points) > 0) faces.push(new Face(points));
+        }
+    }
+    return faces;
+}
+
+// Shortest way through creases not drawn yet, joining two points already drawn
+function cpPath(neighbours, drawn) {
+    // Spread from all the drawn points at once, until two of these spreads meet
+    const queue = [...neighbours.keys()].filter((p) => drawn.has(p));
+    const from = new Map(queue.map((p) => [p, [p]]));
+    for (const p of queue) {
+        const way = from.get(p);
+        for (const q of neighbours.get(p)) {
+            const other = from.get(q);
+            if (other && other[0] !== way[0]) return [...way, ...other.toReversed()];
+            if (other) continue;
+            from.set(q, [...way, q]);
+            queue.push(q);
+        }
+    }
+    return null;
+}
+
+function cpRound(value, digits) {
+    return Number(value.toFixed(digits)) + 0; // no -0
+}
+
+// Instructions drawing the creases on a new sheet, null when some are missing
+function cpDraw(width, height, borders, creases, lines) {
+    const model = new Model().init(width, height);
+    const instructions = [`d ${width} ${height}`];
+    const find = (point) => {
+        const nearest = model.points.reduce((m, p) => Point.distance2d(p, point) < Point.distance2d(m, point) ? p : m);
+        return cpSamePoint(nearest, point) ? model.indexOf(nearest) : -1;
+    };
+    // Index of a point of the pattern, added on the segment it lies on if needed
+    const locate = (point) => {
+        const existing = find(point);
+        if (existing !== -1) return existing;
+        const i = model.segments.findIndex((s) => cpSegmentRatio(point, s.p1, s.p2) !== null);
+        if (i === -1) return -1;
+        const segment = model.segments[i];
+        // Fewer digits move the points enough for the next splits to miss them
+        const ratio = cpRound(cpSegmentRatio(point, segment.p1, segment.p2), 12);
+        model.splitSegmentByRatio2d(segment, ratio);
+        instructions.push(`split s${i} ${ratio}`);
+        return find(point);
+    };
+    const drawn = new Set(borders.flatMap((s) => [s.p1, s.p2]));
+    const remaining = cpNeighbours(creases);
+    const draw = (points, name, inner, split) => {
+        const a = locate(points[0]), b = locate(points.at(-1));
+        if (a === -1 || b === -1) return false;
+        const faces = model.faces.length;
+        split(model.points[a], model.points[b]);
+        if (model.faces.length === faces) return false;
+        instructions.push([name, `p${a}`, ...inner.flatMap((p) => [p.xf, p.yf]), `p${b}`].join(' '));
+        points.forEach((p, i) => {
+            drawn.add(p);
+            for (const q of [points[i - 1], points[i + 1]]) remaining.get(p).delete(q);
+        });
+        return true;
+    };
+    const drawLine = (line) => {
+        const points = line.slice(line.findIndex((p) => drawn.has(p)), line.findLastIndex((p) => drawn.has(p)) + 1);
+        return points.some((p, i) => remaining.get(p).has(points[i + 1]))
+            && draw(points, 'by2d', [], (a, b) => model.splitBy2d(a, b));
+    };
+    const drawPath = () => {
+        const path = cpPath(remaining, drawn);
+        if (!path) return false;
+        const inner = path.slice(1, -1).map((p) => new Point(cpRound(p.xf, 9), cpRound(p.yf, 9)));
+        return draw(path, 'path2d', inner, (a, b) => model.splitByPath2d(a, b, inner));
+    };
+    // A line may need others to be drawn first: go round again as long as something is drawn
+    for (let progress = true; progress;) {
+        progress = false;
+        for (const line of lines) progress = drawLine(line) || progress;
+        progress ||= drawPath();
+    }
+    // A straight line can hold other points, where its mark changes
+    for (const point of remaining.keys()) locate(point);
+    // Nothing missing, nothing more
+    if (model.segments.filter((s) => s.assignment !== 'B').length !== creases.length) return null;
+    const marks = {M: [], V: []};
+    for (const {p1, p2, assignment} of creases) {
+        const segment = model.getSegment(model.points[find(p1)], model.points[find(p2)]);
+        if (!segment) return null;
+        marks[assignment]?.push(`s${model.indexOf(segment)}`);
+    }
+    if (marks.M.length) instructions.push(`mountain ${marks.M.join(' ')}`);
+    if (marks.V.length) instructions.push(`valley ${marks.V.join(' ')}`);
+    return instructions;
 }
 
 export class ReadWrite {
@@ -219,6 +325,9 @@ export class ReadWrite {
             const instructions = ReadWrite.cpToInstructions(trimmed);
             if (instructions) {
                 ReadWrite.loadScript(command, instructions);
+                // All at once: a large pattern has hundreds of instructions, one per frame is slow
+                while (command.runNext());
+                command.changed = true;
                 return 'cp';
             }
             ReadWrite.loadModel(command, ReadWrite.cpToModel(trimmed), 'cp');
@@ -239,71 +348,29 @@ export class ReadWrite {
     }
 
     // Script drawing the pattern: the sheet, one 'by2d' per line of creases with the 'split' giving
-    // its ends, then the marks. A face is only split by a line crossing it: null when a crease can't
-    // be drawn that way, or when the sheet is not a rectangle.
+    // its ends, a 'path2d' where creases meet without crossing the sheet, then the marks.
+    // Null when the sheet is not a rectangle, or when a crease does not go from edge to edge.
     static cpToInstructions(text) {
         const pattern = ReadWrite.cpToModel(text);
         const {xMin, yMin, xMax, yMax} = pattern.get2DBounds();
-        const round = (value, digits) => Number(value.toFixed(digits));
-        const width = round((xMax - xMin) / 2, 6), height = round((yMax - yMin) / 2, 6);
+        const width = cpRound((xMax - xMin) / 2, 6), height = cpRound((yMax - yMin) / 2, 6);
         if (!(width > 0 && height > 0)) return null;
         // 'd' centers the sheet
         pattern.points.forEach((p) => {
             p.xf -= (xMin + xMax) / 2;
             p.yf -= (yMin + yMax) / 2;
         });
-        const model = new Model().init(width, height);
-        const instructions = [`d ${width} ${height}`];
         const [borders, creases] = [true, false].map((border) =>
             pattern.segments.filter((s) => (s.assignment === 'B') === border));
-        if (!model.segments.every((s) => cpIsDrawn({segments: borders}, s.p1, s.p2))
-            || !borders.every((s) => model.segments.some((side) => [s.p1, s.p2].every((p) =>
+        const {segments: sides} = new Model().init(width, height);
+        if (!sides.every((s) => cpIsDrawn({segments: borders}, s.p1, s.p2))
+            || !borders.every((s) => sides.some((side) => [s.p1, s.p2].every((p) =>
                 cpSamePoint(p, side.p1) || cpSamePoint(p, side.p2)
-                || cpSegmentRatio(p, side.p1, side.p2, CP_TOLERANCE) !== null)))) return null;
-        const find = (point) => model.points.findIndex((p) => cpSamePoint(p, point));
-        const carrier = (point) => model.segments.findIndex((s) => cpSegmentRatio(point, s.p1, s.p2, CP_TOLERANCE) !== null);
-        // Index of a point of the pattern, added on the segment it lies on if needed
-        const locate = (point) => {
-            if (find(point) === -1) {
-                const i = carrier(point);
-                const segment = model.segments[i];
-                // Fewer digits move the points enough for the next splits to miss them
-                const ratio = round(cpSegmentRatio(point, segment.p1, segment.p2, CP_TOLERANCE), 12);
-                model.splitSegmentByRatio2d(segment, ratio);
-                instructions.push(`split s${i} ${ratio}`);
-            }
-            return find(point);
-        };
-        // A line may need others to be drawn first: go round again as long as something is drawn
-        let lines = cpLines(creases);
-        for (let drawn = true; drawn;) {
-            drawn = false;
-            lines = lines.filter((line) => !cpIsDrawn(model, line[0], line.at(-1)));
-            for (const line of lines) {
-                const reachable = line.filter((p) => find(p) !== -1 || carrier(p) !== -1);
-                if (reachable.length < 2 || cpIsDrawn(model, reachable[0], reachable.at(-1))) continue;
-                const a = locate(reachable[0]), b = locate(reachable.at(-1));
-                const faces = model.faces.length;
-                model.splitBy2d(model.points[a], model.points[b]);
-                if (model.faces.length === faces) continue;
-                instructions.push(`by2d p${a} p${b}`);
-                drawn = true;
-            }
-        }
-        if (lines.length) return null;
-        // A straight line can hold other points, where its mark changes
-        for (const point of new Set(creases.flatMap((s) => [s.p1, s.p2]))) locate(point);
-        const marks = {M: [], V: []};
-        for (const [i, {p1, p2, assignment}] of model.segments.entries()) {
-            if (assignment === 'B') continue;
-            const middle = new Point((p1.xf + p2.xf) / 2, (p1.yf + p2.yf) / 2);
-            const crease = creases.find((s) => cpSegmentRatio(middle, s.p1, s.p2, CP_TOLERANCE) !== null);
-            if (!crease) return null;
-            marks[crease.assignment]?.push(`s${i}`);
-        }
-        if (marks.M.length) instructions.push(`mountain ${marks.M.join(' ')}`);
-        if (marks.V.length) instructions.push(`valley ${marks.V.join(' ')}`);
-        return instructions.join('\n');
+                || cpSegmentRatio(p, side.p1, side.p2) !== null)))) return null;
+        // 'by2d' misses the tiniest faces, 'path2d' does not: more instructions, but the whole pattern
+        const instructions = cpDraw(width, height, borders, creases, cpLines(creases))
+            ?? cpDraw(width, height, borders, creases, []);
+        return instructions && instructions.join('\n');
     }
 
     static cpToModel(text) {
@@ -328,51 +395,9 @@ export class ReadWrite {
             if (p1 === p2) continue;
             model.addSegment(p1, p2).assignment = CP_ASSIGNMENTS[line.type] ?? 'F';
         }
-        ReadWrite.rebuildCpFaces(model);
+        cpCutSegments(model);
+        model.faces = cpFaces(model.segments);
         return model;
-    }
-
-    static rebuildCpFaces(model) {
-        const addFace = model.addFace;
-        model.addFace = (points) => {
-            const existing = model.getFace(points);
-            if (existing) return existing;
-            const face = new Face(points);
-            model.faces.push(face);
-            return face;
-        };
-        try {
-            const boundary = model.segments.filter((segment) => segment.assignment === 'B');
-            if (boundary.length >= 3) {
-                const first = boundary[0];
-                const loop = [first.p1, first.p2];
-                const used = new Set([first]);
-                let current = first.p2;
-                while (used.size < boundary.length && current !== loop[0]) {
-                    const next = boundary.find((segment) => !used.has(segment)
-                        && (segment.p1 === current || segment.p2 === current));
-                    if (!next) break;
-                    used.add(next);
-                    current = next.p1 === current ? next.p2 : next.p1;
-                    if (current !== loop[0]) loop.push(current);
-                }
-                if (current === loop[0] && used.size === boundary.length && loop.length >= 3) {
-                    // Counterclockwise, whatever the order of the lines: the front towards the viewer
-                    const area = loop.reduce((sum, p, i) => {
-                        const next = loop[(i + 1) % loop.length];
-                        return sum + p.xf * next.yf - next.xf * p.yf;
-                    }, 0);
-                    model.addFace(area < 0 ? loop.reverse() : loop);
-                }
-            }
-            for (const segment of model.segments.filter((candidate) => candidate.assignment !== 'B')) {
-                const [start, end] = cpSplitEndpoints(model, segment);
-                model.splitAllFacesBySegment2d(start, end);
-            }
-        } finally {
-            model.addFace = addFace;
-        }
-        for (const face of model.faces) expandCpFace(model, face);
     }
 
     // Push loaded text into the command area: a textarea (tests / old console)

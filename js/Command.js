@@ -1,6 +1,7 @@
 // Interprets a list of commands and apply them on Model
 import {Interpolator} from './Interpolator.js';
 import {Model, State} from './Model.js';
+import {Point} from './Point.js';
 import {ReadWrite} from './ReadWrite.js';
 import {Vector3} from './Vector3.js';
 import {Arrow} from './Arrow.js';
@@ -511,6 +512,19 @@ function splitSegment(cmd) {
     }
 }
 
+// path2d p0 10 20 30 40 p2: the points between both ends are given by their place on the pattern
+function splitPath(cmd) {
+    const a = cmd.token('p');
+    const inner = [];
+    while (cmd.isNumber(cmd.peek())) inner.push(new Point(cmd.num(), cmd.num(0)));
+    const b = cmd.token('p');
+    if (!a || !b) {
+        reportError(cmd, 'path2d needs 2 points, with coordinates between them');
+        return;
+    }
+    cmd.model.splitByPath2d(a, b, inner);
+}
+
 // Uses the axis frozen at the start of the animated line (see freezeRotateAxes),
 // or the live segment for a plain non-animated 'r'.
 function rotate(cmd) {
@@ -588,6 +602,7 @@ on('stop', (cmd) => { cmd.tokenTodo.length = cmd.iToken; });
 
 on('by by3d', (cmd) => take(cmd, 'p', 2, 'by3d needs 2 points', (a, b) => cmd.model.splitBy3d(a, b)));
 on('by2d', (cmd) => take(cmd, 'p', 2, 'by2d needs 2 points', (a, b) => cmd.model.splitBy2d(a, b)));
+on('path2d', splitPath);
 on('c3d across3d', (cmd) => take(cmd, 'p', 2, 'c3d needs 2 points', (a, b) => cmd.model.splitCross3d(a, b)));
 on('c2d across2d', (cmd) => take(cmd, 'p', 2, 'c2d needs 2 points', (a, b) => cmd.model.splitCross2d(a, b)));
 on('p2d perpendicular2d', (cmd) => takeOne(cmd, ['s', 'p'], 'p2d needs 1 segment and 1 point', (s, p) => cmd.model.splitPerpendicular2d(s, p)));

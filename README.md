@@ -30,10 +30,13 @@ Les codes lus sont `1` pour un bord, `2` pour une montagne, `3` pour une vallée
 autre code) pour une ligne auxiliaire. À l’import, le patron est recentré et mis à l’échelle dans
 la vue 2D.
 
-À l’ouverture, le patron est traduit en instructions (`d`, `split`, `by2d`, `mountain`, `valley`) :
-on peut le parcourir pas à pas, le plier, puis enregistrer le tout en script. Si la feuille n’est pas
-un rectangle, ou si des plis se rejoignent au milieu du papier sans qu’aucun ne continue tout droit,
-le patron est affiché tel quel, sans instructions, et un message le signale dans la console.
+À l’ouverture, le patron est traduit en instructions (`d`, `split`, `by2d`, `path2d`, `mountain`,
+`valley`) : on peut le parcourir pas à pas, le plier, puis enregistrer le tout en script. Si la feuille
+n’est pas un rectangle, ou si un pli s’arrête au milieu du papier, le patron est affiché tel quel, sans
+instructions, et un message le signale dans la console.
+
+`path2d p0 10 20 30 40 p2` coupe une face le long d’une ligne brisée, de `p0` à `p2` en passant par les
+points (10, 20) et (30, 40) du patron, qui sont créés.
 
 Le `.cp` est uniquement un format d’échange du **patron à plat** : il ne conserve ni l’état 3D
 plié, ni la superposition des faces, ni la timeline, ni les flèches. Le script texte natif reste
