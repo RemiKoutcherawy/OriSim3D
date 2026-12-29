@@ -339,7 +339,7 @@ export class ReadWrite {
 
     // Average z of a face's points, shifted along the face normal by its offset
     // (the same offset View3d applies per-vertex when rendering), so faces
-    // reordered by the order/offset commands sort correctly here too.
+    // piled up by folding or by the offset command sort correctly here too.
     static svgFaceDepth(face) {
         return Model.layerDepth(face);
     }

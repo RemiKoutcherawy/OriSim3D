@@ -863,6 +863,44 @@ export class Model {
         return [nx / len, ny / len, nz / len];
     }
 
+    // Offsets of the layers after a fold, so that no two of them are at the same height. `before`
+    // are the positions shortly before landing, see snapshotPositions(): on each plane, the faces
+    // that were above it go on top of the pile, the ones that were below go under it. Layers moving
+    // together keep their order, reversed by itself as an offset follows the normal of the face.
+    stackFaces(before) {
+        const step = 0.1;
+        const index = new Map(this.points.map((p, i) => [p, 3 * i]));
+        const remaining = new Set(this.faces);
+        for (const first of this.faces) {
+            if (!remaining.has(first)) continue;
+            const [nx, ny, nz] = Model.normal(first);
+            const {x, y, z} = first.points[0];
+            const height = (px, py, pz) => (px - x) * nx + (py - y) * ny + (pz - z) * nz;
+            const up = (face) => {
+                const n = Model.normal(face);
+                return n[0] * nx + n[1] * ny + n[2] * nz;
+            };
+            const pile = [...remaining].filter((face) => Math.abs(up(face)) > 0.999
+                && face.points.every((p) => Math.abs(height(p.x, p.y, p.z)) < 1));
+            const above = [], still = [], below = [];
+            for (const face of pile) {
+                remaining.delete(face);
+                const sum = face.points.reduce((total, p) => {
+                    const i = index.get(p);
+                    return total + height(before[i], before[i + 1], before[i + 2]);
+                }, 0);
+                const from = sum / face.points.length;
+                const side = Math.sign(up(face));
+                (from > 1 ? above : from < -1 ? below : still).push({face, side, level: face.offset * side});
+            }
+            const levels = (layers) => layers.map((layer) => layer.level);
+            const base = still.length ? levels(still) : [0];
+            const shift = (layers, by) => layers.forEach(({face, side, level}) => { face.offset = (level + by) * side; });
+            shift(above, Math.max(...base) + step - Math.min(...levels(above)));
+            shift(below, Math.min(...base) - step - Math.max(...levels(below)));
+        }
+    }
+
     static layerDepth(face) {
         const n = Model.normal(face);
         const offset = face.offset ?? 0;

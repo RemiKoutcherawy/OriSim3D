@@ -599,16 +599,6 @@ describe('Command', () => {
         assertEquals(Math.round(model.faces[1].offset*100)/100, 0.42);
     });
 
-    // Order
-    it('command order', () => {
-        cde.tokenTodo = cde.tokenize('order F1 F0');
-        cde.iToken = 0;
-        cde.execute(cde.iToken);
-        // f1 listed first: nearest the viewer, so the larger offset
-        assertEquals(Math.round(model.faces[1].offset * 100) / 100, 1);
-        assertEquals(model.faces[0].offset, 0);
-    });
-
     it('toggles labels lines snap textures', () => {
         cde.command('d 200 200').anim();
         const before = {
@@ -872,6 +862,64 @@ describe('Command', () => {
             assertEquals(cmd.model.segments[4].assignment, mark);
             cmd.goTo(1);
             assertEquals(cmd.model.segments[4].assignment, 'U');
+        });
+    });
+
+    describe('layers piled up by folding', () => {
+        const run = (cmd: Command, text: string) => {
+            const clock = installClock();
+            try {
+                cmd.command(text);
+                for (let i = 0; i < 60; i++) { cmd.anim(); clock.now += 100; }
+            } finally {
+                clock.restore();
+            }
+        };
+        // Faces from back to front, and their heights
+        const pile = (cmd: Command) => cmd.model.faces
+            .map((face) => ({face, depth: Model.layerDepth(face)}))
+            .sort((a, b) => a.depth - b.depth);
+
+        it('the folded face lands on the side it comes from, animated or not', () => {
+            for (const time of ['', 't 1000 ']) {
+                for (const angle of [180, -180]) {
+                    const cmd = new Command(new Model().init(200, 200));
+                    run(cmd, 'by2d p0 p2');
+                    const moving = cmd.model.faces.find((face) => face.points.includes(cmd.model.points[1]))!;
+                    run(cmd, `r s4 ${angle / 2} p1`);
+                    const front = cmd.model.points[1].z > 0;
+                    run(cmd, `${time}r s4 ${angle / 2} p1`);
+                    const layers = pile(cmd);
+                    assertEquals(layers[1].depth - layers[0].depth > 0.05, true);
+                    assertEquals(layers[front ? 1 : 0].face, moving);
+                }
+            }
+        });
+
+        it('two layers folded together are reversed on top of the others, undo takes it back', () => {
+            const cmd = new Command(new Model().init(200, 200));
+            run(cmd, 'by2d p0 p2');
+            run(cmd, 't 1000 r s4 180 p1');
+            const before = pile(cmd).map(({face}) => cmd.model.faces.indexOf(face));
+            run(cmd, 'by3d p1 p4');
+            run(cmd, 'c3d p0 p2');
+            const axis = cmd.model.segments.find((s) => Model.incidentFaces(cmd.model, s).length === 2
+                && !s.p1.xf && !s.p1.yf && s.p2 === cmd.model.points[1])!;
+            const model = cmd.model;
+            const mobile = model.mobileFaces(model.faces.find((f) => f.points.includes(model.points[0]))!, axis);
+            const ids = [...new Set(mobile.flatMap((f) => f.points))].filter((p) => !model.onFoldLine(p, p, axis))
+                .map((p) => `p${model.points.indexOf(p)}`).join(' ');
+            const still = pile(cmd).filter(({face}) => !mobile.includes(face)).map(({face}) => face);
+            const moved = pile(cmd).filter(({face}) => mobile.includes(face)).map(({face}) => face);
+            assertEquals([mobile.length, still.length], [2, 2]);
+            run(cmd, `r s${model.segments.indexOf(axis)} 90 ${ids}`);
+            const front = model.points[0].z > 0;
+            run(cmd, `t 1000 r s${model.segments.indexOf(axis)} 90 ${ids}`);
+            const layers = pile(cmd);
+            assertEquals(layers.map(({face}) => face), front ? [...still, ...moved.reverse()] : [...moved.reverse(), ...still]);
+            assertEquals(layers.every(({depth}, i) => i === 0 || depth - layers[i - 1].depth > 0.05), true);
+            cmd.goTo(2);
+            assertEquals(pile(cmd).map(({face}) => cmd.model.faces.indexOf(face)), before);
         });
     });
 });

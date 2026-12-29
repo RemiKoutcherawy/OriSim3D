@@ -138,12 +138,10 @@
 d 200 200
 t 100 tx -30
 c2d p1 p2
-o -1 f0
 c2d p0 p1
 t 500 r s6 -180 p3 p8 p2
 c3d p0 p1
 by3d p6 p1
-o -10 f1
 t 500 fit
 t 1000 r s9 -180 p2 a p5
 pause
@@ -151,7 +149,6 @@ pause
 d 200 200
 t 100 tx -30
 by2d p1 p3
-o -1 f1
 t 200 r s4 -180 p2
 split s4 0.5 sp p4
 p3d s0 p4
@@ -207,12 +204,10 @@ check
 d 200 200
 t 100 tx -30
 c2d p1 p2
-o -1 f0
 c2d p0 p1
 t 500 r s6 -180 p3 p8 p2
 c3d p0 p1
 by3d p6 p1
-o -10 f1
 t 500 fit
 t 1000 r s9 -180 p2 a p5
 check
@@ -230,7 +225,6 @@ check
 // Inside and outside reverse folds on a protruding flap
 d 200 200
 by2d p1 p3
-o -1 f1
 t 200 r s4 -180 p2
 split s4 0.5 sp p4
 p3d s0 p4
@@ -306,7 +300,6 @@ t 100 fit
   // Fold top corners to the center
   bisector2d s2 s6
   bisector2d s11 s6
-  offset -1 f0 f4 f5 f1 f3
   t 300 r s16 180 p2 p7
   t 300 r s20 -180 p3 p9
   // Crease the folded flaps along the future wing line
@@ -314,7 +307,6 @@ t 100 fit
   split s3 0.5
   by2d p15 p14
   // Fold in half along the center
-  offset -2 f1 f3 f6 f7 f9
   t 300 r s24 170 p0 p8 p13 p12 p15
   t 300 r s24 10 p1 p6 p10 p11 p14
   // Open the wings to fly
@@ -341,16 +333,13 @@ t 100 fit
   iad
   t 100 ty 180
   // Fold one corner
-  offset 1 f13 f14 f30 f31
   t 100 r s54 -180 p3 p17 p19
   t 100 ty 180
   // Fold from top
-  o -1 f15 f20
   t 100 rotate s27 180 p5 p22 p2
   // Lift up top right corner
   t 100 r s53 -100 p22 a p2 p18
   // Fold from right
-  o -1 f23
   t 100 r s45 180 p7 p12 p1 a p2 p18
   // Flatten leg
   t 100 r s53 60 p22 a p2 p18
@@ -359,8 +348,7 @@ t 100 fit
   // Lift up bottom right corner
   t 100 r s50 -100 p12 a p1 p24
   // Fold from bottom
-  o -1 f0 f7 f1
-  t 100 r s23 180 p0 p21 p4 a p1 p24
+  t 100 r s23 -180 p0 p21 p4 a p1 p24
   // Flatten leg
   t 100 r s51 80 p24 a p1 p12
   // Lay leg flat
@@ -368,7 +356,6 @@ t 100 fit
   // Lift bottom left corner
   t 100 r s48 -100 p21 a p0 p9
   // Fold from left
-  o -1 f8
   t 100 r s37 -180 p8 a p0 p9
   // Flatten leg
   t 100 r s48 -60 p9 a p0 p9
@@ -376,8 +363,6 @@ t 100 fit
   t 100 r s48 -70 p21 p9 p0 a p9
   // Fold along median and open beak
   t 100 r s28 -180 p19 p5 p7 p22 p2 p14 p15 p18 p23 r s38 -170 p3
-  // Pretty
-  o -1 f4
   // Beak
   t 100 r s54 15 p19 r s55 15 p17 a p3
   // Tail
@@ -1835,6 +1820,44 @@ class Model {
         return [nx / len, ny / len, nz / len];
     }
 
+    // Offsets of the layers after a fold, so that no two of them are at the same height. `before`
+    // are the positions shortly before landing, see snapshotPositions(): on each plane, the faces
+    // that were above it go on top of the pile, the ones that were below go under it. Layers moving
+    // together keep their order, reversed by itself as an offset follows the normal of the face.
+    stackFaces(before) {
+        const step = 0.1;
+        const index = new Map(this.points.map((p, i) => [p, 3 * i]));
+        const remaining = new Set(this.faces);
+        for (const first of this.faces) {
+            if (!remaining.has(first)) continue;
+            const [nx, ny, nz] = Model.normal(first);
+            const {x, y, z} = first.points[0];
+            const height = (px, py, pz) => (px - x) * nx + (py - y) * ny + (pz - z) * nz;
+            const up = (face) => {
+                const n = Model.normal(face);
+                return n[0] * nx + n[1] * ny + n[2] * nz;
+            };
+            const pile = [...remaining].filter((face) => Math.abs(up(face)) > 0.999
+                && face.points.every((p) => Math.abs(height(p.x, p.y, p.z)) < 1));
+            const above = [], still = [], below = [];
+            for (const face of pile) {
+                remaining.delete(face);
+                const sum = face.points.reduce((total, p) => {
+                    const i = index.get(p);
+                    return total + height(before[i], before[i + 1], before[i + 2]);
+                }, 0);
+                const from = sum / face.points.length;
+                const side = Math.sign(up(face));
+                (from > 1 ? above : from < -1 ? below : still).push({face, side, level: face.offset * side});
+            }
+            const levels = (layers) => layers.map((layer) => layer.level);
+            const base = still.length ? levels(still) : [0];
+            const shift = (layers, by) => layers.forEach(({face, side, level}) => { face.offset = (level + by) * side; });
+            shift(above, Math.max(...base) + step - Math.min(...levels(above)));
+            shift(below, Math.min(...base) - step - Math.max(...levels(below)));
+        }
+    }
+
     static layerDepth(face) {
         const n = Model.normal(face);
         const offset = face.offset ?? 0;
@@ -2449,7 +2472,7 @@ class ReadWrite {
 
     // Average z of a face's points, shifted along the face normal by its offset
     // (the same offset View3d applies per-vertex when rendering), so faces
-    // reordered by the order/offset commands sort correctly here too.
+    // piled up by folding or by the offset command sort correctly here too.
     static svgFaceDepth(face) {
         return Model.layerDepth(face);
     }
@@ -2739,6 +2762,8 @@ class Command {
     frozenAxes = new Map();
     // Side taken by the creases during the current line (Segment -> 'M' or 'V'), see observeFolds()
     folds = new Map();
+    // Positions seen by the last observeFolds() before the end of the line, see Model.stackFaces()
+    beforeLanding = null;
     // Interpolator used in anim() to map tn (time normalized) to tni (time interpolated)
     interpolator = Interpolator.LinearInterpolator;
     // Animation
@@ -2774,6 +2799,7 @@ class Command {
         this.tni = 1;
         this.frozenAxes.clear();
         this.folds.clear();
+        this.beforeLanding = null;
         this.model.state = State.run;
     }
     get first() {
@@ -2902,6 +2928,7 @@ class Command {
         this.tokenTodo.length = this.iToken;
         this.frozenAxes.clear();
         this.folds.clear();
+        this.beforeLanding = null;
         this.path = null;
         this.tpi = 0;
         this.tni = 1;
@@ -3083,6 +3110,7 @@ class Command {
 
     // Remember on which side the creases are folding: once flat (180°), it can't be told anymore
     observeFolds() {
+        if (this.model.state !== State.anim || this.tni < 1) this.beforeLanding = this.model.snapshotPositions();
         for (const segment of this.model.segments) {
             const angle = this.model.foldAngle(segment);
             if (Math.abs(angle) > 10 && Math.abs(angle) < 170) this.folds.set(segment, angle < 0 ? 'M' : 'V');
@@ -3098,9 +3126,18 @@ class Command {
         this.folds.clear();
     }
 
+    // Put the paper folded by the line on the right side of the layers it lands on
+    stackFaces(line) {
+        if (/(^| )(r|rotate) /.test(line) && this.beforeLanding?.length === this.model.points.length * 3) {
+            this.model.stackFaces(this.beforeLanding);
+        }
+        this.beforeLanding = null;
+    }
+
     record(idxBefore, idxAfter, path = null) {
         this.markFolds();
         const line = this.tokenTodo.slice(idxBefore, idxAfter).join(' ');
+        this.stackFaces(line);
         if (line === '' || line === '\n') return;
         if (this.instructions[this.cursor] !== line) {
             this.instructions.length = this.cursor;
@@ -3261,17 +3298,6 @@ function fit(cmd) {
     }
 }
 
-// Order faces front-to-back: the first face is set nearest the viewer, each
-// following one progressively behind it.
-function order(cmd) {
-    const faces = cmd.tokens('f');
-    faces.forEach((face, i) => {
-        const rank = faces.length - 1 - i;
-        const nz = Model.normal(face)[2];
-        face.offset = rank === 0 ? 0 : Math.sign(nz) * rank;
-    });
-}
-
 const COMMANDS = {};
 function on(names, command) {
     for (const name of names.split(/\s+/)) {
@@ -3326,7 +3352,6 @@ on('check', (cmd) => {
     cmd.model.checkSegments();
 });
 on('o offset', (cmd) => cmd.model.offset(Number.parseFloat(cmd.next()) / 10, cmd.tokens('f')));
-on('order', order);
 on('mountain mv', mark('M'));
 on('valley', mark('V'));
 on('unassign', mark('U'));
@@ -3756,11 +3781,14 @@ class View3d {
         }
     }
 
-    // Mean eye-space z of face vertices; lower = closer to camera.
+    // Mean distance of the face to the camera plane, where it is drawn, offset included;
+    // lower = closer to camera (eye-space z grows towards the viewer).
     faceDepth(face) {
         let z = 0;
         for (const p of face.points) z += p.zEye ?? p.z;
-        return z / face.points.length;
+        const n = this.normal(face.points), m = this.modelView;
+        const nz = m[2] * n[0] + m[6] * n[1] + m[10] * n[2];
+        return -z / face.points.length - (face.offset ?? 0) * nz;
     }
 
     // Render
@@ -4193,7 +4221,6 @@ const mat4 = {
 
 const CLICK_PX_MOUSE = 12;
 const CLICK_PX_TOUCH = 24;
-const LAYER_DRAG_PX = 24;
 // A fingertip covers far more pixels than a cursor: widen the pick radii accordingly
 const PICK_FACTOR_TOUCH = 2;
 const SNAP_ANGLE = 45;
@@ -4215,8 +4242,6 @@ class Helper {
         this.pointers = new Map();
         this.pinching = false;
         this.pinchDistance = 0;
-        this.layerFace = undefined;
-        this.layerDrag = undefined;
 
         // To test with Deno, view3d (and its overlay) may be null
         const overlay = view3d?.overlay;
@@ -4339,7 +4364,6 @@ class Helper {
         this.currentSegment = undefined;
         this.moving = false;
         this.orbiting = false;
-        this.layerDrag = undefined;
     }
 
     clearSelection() {
@@ -4365,8 +4389,7 @@ class Helper {
         }
         const context = (this.currentCanvas === '2d' ? this.view2d.canvas2d : this.view3d.overlay).getContext('2d');
         const arrow = {x1: this.firstX, y1: this.firstY, x2: this.currentX, y2: this.currentY, headLength: 20};
-        if (this.layerDrag) Object.assign(arrow, {color: Helper.FOLD_AMBER, width: 4, headWidth: 14});
-        else if (this.willFold()) Object.assign(arrow, {color: Helper.FOLD_AMBER, width: 2.5, headWidth: 16, mountain: true});
+        if (this.willFold()) Object.assign(arrow, {color: Helper.FOLD_AMBER, width: 2.5, headWidth: 16, mountain: true});
         else if (this.moving) Object.assign(arrow, {color: 'orange', width: 4, headWidth: 14});
         else Object.assign(arrow, {color: Helper.VALLEY_COLOR, width: 4, headWidth: 14, straight: true});
         Arrow.draw(context, arrow);
@@ -4666,7 +4689,6 @@ class Helper {
 
     /** Would releasing now actually rotate the dragged face or point? */
     willFold() {
-        if (this.layerDrag) return false;
         const axis = this.selectedAxis();
         if (!axis || !this.canFoldOn(axis)) return false;
         return !!this.angleFor(axis);
@@ -4679,52 +4701,6 @@ class Helper {
         this.rotatePoints(axis, angle);
         this.model.points.forEach(p => { p.select = false; });
         this.model.faces.forEach(f => { f.select = false; });
-    }
-
-    frontToBackFaces(faces) {
-        return [...faces].sort((a, b) => Model.layerDepth(b) - Model.layerDepth(a));
-    }
-
-    selectLayerFace(face) {
-        this.model.faces.forEach(f => { f.select = f === face; });
-        this.layerFace = face;
-    }
-
-    startLayerDrag(faces, x, y) {
-        const stack = this.frontToBackFaces(faces);
-        const face = stack.includes(this.layerFace) ? this.layerFace : stack[0];
-        const from = stack.indexOf(face);
-        this.down([], [], [face], x, y);
-        this.layerDrag = {stack, face, from, to: from};
-        this.selectLayerFace(face);
-        this.label = `${from + 1}/${stack.length}`;
-    }
-
-    updateLayerDrag(y) {
-        const drag = this.layerDrag;
-        if (!drag) return;
-        const delta = Math.round((y - this.firstY) / LAYER_DRAG_PX);
-        drag.to = Math.max(0, Math.min(drag.stack.length - 1, drag.from + delta));
-        this.label = `${drag.to + 1}/${drag.stack.length}`;
-    }
-
-    finishLayerDrag(click) {
-        const drag = this.layerDrag;
-        if (!drag) return;
-        if (click) {
-            const next = (drag.from + 1) % drag.stack.length;
-            this.selectLayerFace(drag.stack[next]);
-        } else {
-            if (drag.to !== drag.from) {
-                const ordered = [...drag.stack];
-                const [face] = ordered.splice(drag.from, 1);
-                ordered.splice(drag.to, 0, face);
-                this.command.command(`order ${ordered.map(f => this.id(f)).join(' ')}`);
-                this.runQueuedNow();
-            }
-            this.selectLayerFace(drag.face);
-        }
-        this.out();
     }
 
     /**
@@ -4773,6 +4749,7 @@ class Helper {
         // In 3d, layers can overlap on screen. Ignore a segment that's occluded
         // behind the face being dragged — the drag can only be scoring a line on
         // the visible surface, not a hidden layer that merely projects onto it.
+        // The layers of a flat pile, a few offsets apart, count as one surface.
         const downDepth = this.currentCanvas === '3d' && this.downFace && this.view3d.faceDepth
             ? this.view3d.faceDepth(this.downFace)
             : undefined;
@@ -4781,7 +4758,7 @@ class Helper {
             if (downDepth !== undefined) {
                 const faces = this.model.searchFacesWithAB(s.p1, s.p2);
                 const visible = faces.length === 0
-                    || faces.some(f => this.view3d.faceDepth(f) <= downDepth + 1e-6);
+                    || faces.some(f => this.view3d.faceDepth(f) <= downDepth + 1);
                 if (!visible) return;
             }
             const p1 = this.canvasPoint(s.p1);
@@ -4986,8 +4963,8 @@ class Helper {
             );
         }
         if (this.view3d?.faceDepth) {
-            // Folding a flat model routinely stacks faces at the exact same depth
-            // (e.g. two layers folded flush): faceDepth alone can't tell them apart,
+            // The offsets set by folding tell the layers of a flat pile apart, the visible
+            // one first. A few compound folds still leave layers at the exact same depth,
             // and a stable sort would then always resolve to the same array index.
             // Break exact ties in favor of a face the user already explicitly
             // selected — a stronger signal of intent than creation order.
@@ -5016,11 +4993,6 @@ class Helper {
         this.setPointerType(event);
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas);
-        if (event.altKey && faces.length) {
-            this.orbiting = false;
-            this.startLayerDrag(faces, xCanvas, yCanvas);
-            return;
-        }
         this.orbiting = event.button === 1 || event.shiftKey || (points.length === 0 && segments.length === 0 && faces.length === 0);
         // Turning the view must not fold or crease what is under the pointer
         if (this.orbiting) this.down([], [], [], xCanvas, yCanvas);
@@ -5031,12 +5003,6 @@ class Helper {
     move3d(event) {
         this.currentCanvas = '3d';
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
-        if (this.layerDrag) {
-            this.currentX = xCanvas;
-            this.currentY = yCanvas;
-            this.updateLayerDrag(yCanvas);
-            return;
-        }
         const contextFace = this.downFace || undefined;
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas, contextFace);
         // Handle 3d rotation
@@ -5062,13 +5028,6 @@ class Helper {
     // Up on 3d overlay
     up3d(event) {
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
-        if (this.layerDrag) {
-            this.currentX = xCanvas;
-            this.currentY = yCanvas;
-            this.updateLayerDrag(yCanvas);
-            this.finishLayerDrag(this.isClick());
-            return;
-        }
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas);
         this.up(points, segments, faces);
         if (points.length === 0 && segments.length === 0 && faces.length === 0) {

@@ -1,7 +1,6 @@
 // Inside and outside reverse folds on a protruding flap
 d 200 200
 by2d p1 p3
-o -1 f1
 t 200 r s4 -180 p2
 split s4 0.5 sp p4
 p3d s0 p4

@@ -7,9 +7,7 @@ by2d p0 p2
 // Kite-fold both edges to the diagonal
 bisector2d s1 s4
 bisector2d s2 s4
-offset -1 f1
 t 250 r s6 -180 p1
-offset -1 f3
 t 250 r s8 180 p3
 // Neck, tail, and head creases
 split s4 0.28
