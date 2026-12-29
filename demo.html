@@ -2233,7 +2233,8 @@ function cpSplitEndpoints(model, segment) {
     return [first.point, last.point];
 }
 
-function cpSegmentRatio(point, a, b) {
+// Position of a point strictly inside the segment ab, null when it is elsewhere
+function cpSegmentRatio(point, a, b, tolerance = 1e-6) {
     const dx = b.xf - a.xf;
     const dy = b.yf - a.yf;
     const length2 = dx * dx + dy * dy;
@@ -2241,7 +2242,45 @@ function cpSegmentRatio(point, a, b) {
     const t = ((point.xf - a.xf) * dx + (point.yf - a.yf) * dy) / length2;
     if (t <= 1e-9 || t >= 1 - 1e-9) return null;
     const distance = Math.abs(dx * (point.yf - a.yf) - dy * (point.xf - a.xf)) / Math.sqrt(length2);
-    return distance <= 1e-6 ? t : null;
+    return distance <= tolerance ? t : null;
+}
+
+// Files are not always precise: a little more than the tolerance of Model.getPoint()
+const CP_TOLERANCE = 0.02;
+
+function cpSamePoint(a, b) {
+    return Math.abs(a.xf - b.xf) + Math.abs(a.yf - b.yf) < CP_TOLERANCE;
+}
+
+// Is the line ab made of segments of the model, from end to end?
+function cpIsDrawn(model, a, b) {
+    const isOn = (p) => cpSamePoint(p, a) || cpSamePoint(p, b) || cpSegmentRatio(p, a, b, CP_TOLERANCE) !== null;
+    const drawn = model.segments.filter((s) => isOn(s.p1) && isOn(s.p2))
+        .reduce((sum, s) => sum + Segment.length2d(s), 0);
+    return Math.abs(drawn - Point.distance2d(a, b)) < 3 * CP_TOLERANCE;
+}
+
+// Points of each straight line of creases, from one end to the other, the longest lines first
+function cpLines(creases) {
+    const remaining = new Set([...creases].sort((a, b) => Segment.length2d(b) - Segment.length2d(a)));
+    const lines = [];
+    for (const {p1, p2} of remaining) {
+        const isAligned = (p) => Math.abs(Face.distance2dLineToPoint(p1, p2, p)) / Point.distance2d(p1, p2) < CP_TOLERANCE;
+        const aligned = [...remaining].filter((s) => isAligned(s.p1) && isAligned(s.p2));
+        const points = new Set([p1, p2]);
+        for (let size = 0; size < points.size;) {
+            size = points.size;
+            for (const s of aligned) {
+                if (!points.has(s.p1) && !points.has(s.p2)) continue;
+                points.add(s.p1).add(s.p2);
+                remaining.delete(s);
+            }
+        }
+        const along = (p) => (p.xf - p1.xf) * (p2.xf - p1.xf) + (p.yf - p1.yf) * (p2.yf - p1.yf);
+        lines.push([...points].sort((a, b) => along(a) - along(b)));
+    }
+    const length = (line) => Point.distance2d(line[0], line.at(-1));
+    return lines.sort((a, b) => length(b) - length(a));
 }
 
 function expandCpFace(model, face) {
@@ -2310,15 +2349,94 @@ class ReadWrite {
         }
         if (fold) return ReadWrite.loadModel(command, fold, 'fold');
         if (ReadWrite.isCpText(trimmed)) {
-            return ReadWrite.loadModel(command, ReadWrite.cpToModel(trimmed), 'cp');
+            const instructions = ReadWrite.cpToInstructions(trimmed);
+            if (instructions) {
+                ReadWrite.loadScript(command, instructions);
+                return 'cp';
+            }
+            ReadWrite.loadModel(command, ReadWrite.cpToModel(trimmed), 'cp');
+            command.commandArea?.addLine?.('// Patron .cp non traduit en instructions : exporter en .cp ou .fold');
+            return 'cp';
         }
+        ReadWrite.loadScript(command, trimmed);
+        return 'script';
+    }
+
+    static loadScript(command, text) {
         command.reset();
         const area = command.commandArea;
         command.commandArea = undefined;
-        command.command(trimmed);
+        command.command(text);
         command.commandArea = area;
-        ReadWrite.syncCommandArea(command, trimmed);
-        return 'script';
+        ReadWrite.syncCommandArea(command, text);
+    }
+
+    // Script drawing the pattern: the sheet, one 'by2d' per line of creases with the 'split' giving
+    // its ends, then the marks. A face is only split by a line crossing it: null when a crease can't
+    // be drawn that way, or when the sheet is not a rectangle.
+    static cpToInstructions(text) {
+        const pattern = ReadWrite.cpToModel(text);
+        const {xMin, yMin, xMax, yMax} = pattern.get2DBounds();
+        const round = (value, digits) => Number(value.toFixed(digits));
+        const width = round((xMax - xMin) / 2, 6), height = round((yMax - yMin) / 2, 6);
+        if (!(width > 0 && height > 0)) return null;
+        // 'd' centers the sheet
+        pattern.points.forEach((p) => {
+            p.xf -= (xMin + xMax) / 2;
+            p.yf -= (yMin + yMax) / 2;
+        });
+        const model = new Model().init(width, height);
+        const instructions = [`d ${width} ${height}`];
+        const [borders, creases] = [true, false].map((border) =>
+            pattern.segments.filter((s) => (s.assignment === 'B') === border));
+        if (!model.segments.every((s) => cpIsDrawn({segments: borders}, s.p1, s.p2))
+            || !borders.every((s) => model.segments.some((side) => [s.p1, s.p2].every((p) =>
+                cpSamePoint(p, side.p1) || cpSamePoint(p, side.p2)
+                || cpSegmentRatio(p, side.p1, side.p2, CP_TOLERANCE) !== null)))) return null;
+        const find = (point) => model.points.findIndex((p) => cpSamePoint(p, point));
+        const carrier = (point) => model.segments.findIndex((s) => cpSegmentRatio(point, s.p1, s.p2, CP_TOLERANCE) !== null);
+        // Index of a point of the pattern, added on the segment it lies on if needed
+        const locate = (point) => {
+            if (find(point) === -1) {
+                const i = carrier(point);
+                const segment = model.segments[i];
+                // Fewer digits move the points enough for the next splits to miss them
+                const ratio = round(cpSegmentRatio(point, segment.p1, segment.p2, CP_TOLERANCE), 12);
+                model.splitSegmentByRatio2d(segment, ratio);
+                instructions.push(`split s${i} ${ratio}`);
+            }
+            return find(point);
+        };
+        // A line may need others to be drawn first: go round again as long as something is drawn
+        let lines = cpLines(creases);
+        for (let drawn = true; drawn;) {
+            drawn = false;
+            lines = lines.filter((line) => !cpIsDrawn(model, line[0], line.at(-1)));
+            for (const line of lines) {
+                const reachable = line.filter((p) => find(p) !== -1 || carrier(p) !== -1);
+                if (reachable.length < 2 || cpIsDrawn(model, reachable[0], reachable.at(-1))) continue;
+                const a = locate(reachable[0]), b = locate(reachable.at(-1));
+                const faces = model.faces.length;
+                model.splitBy2d(model.points[a], model.points[b]);
+                if (model.faces.length === faces) continue;
+                instructions.push(`by2d p${a} p${b}`);
+                drawn = true;
+            }
+        }
+        if (lines.length) return null;
+        // A straight line can hold other points, where its mark changes
+        for (const point of new Set(creases.flatMap((s) => [s.p1, s.p2]))) locate(point);
+        const marks = {M: [], V: []};
+        for (const [i, {p1, p2, assignment}] of model.segments.entries()) {
+            if (assignment === 'B') continue;
+            const middle = new Point((p1.xf + p2.xf) / 2, (p1.yf + p2.yf) / 2);
+            const crease = creases.find((s) => cpSegmentRatio(middle, s.p1, s.p2, CP_TOLERANCE) !== null);
+            if (!crease) return null;
+            marks[crease.assignment]?.push(`s${i}`);
+        }
+        if (marks.M.length) instructions.push(`mountain ${marks.M.join(' ')}`);
+        if (marks.V.length) instructions.push(`valley ${marks.V.join(' ')}`);
+        return instructions.join('\n');
     }
 
     static cpToModel(text) {

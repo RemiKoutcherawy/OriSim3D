@@ -393,8 +393,9 @@ describe("ReadWrite", () => {
         const text = await Deno.readTextFile('test/fixtures/square.cp');
         const command = new Command(new Model());
         assertEquals(ReadWrite.loadText(command, text), 'cp');
-        assertEquals(command.model.segments.length, 6);
         assertEquals(command.anim(), true, 'the 3d view is refreshed');
+        for (let i = 0; i < 100 && command.anim(); i++);
+        assertEquals(command.model.segments.length, 6);
         // The front towards the viewer, whatever the order of the lines
         for (const lines of [text, text.trim().split('\n').reverse().join('\n')]) {
             const {faces} = ReadWrite.cpToModel(lines);
@@ -404,6 +405,63 @@ describe("ReadWrite", () => {
         const auxiliary = ReadWrite.cpToModel('9 0 0 10 10\n');
         assertEquals(auxiliary.segments[0].assignment, 'F');
         assertEquals(ReadWrite.modelToCp(auxiliary).startsWith('4 '), true);
+    });
+
+    describe('cpToInstructions', () => {
+        // Total length of the segments of each type
+        const lengths = (model: Model) => ['B', 'M', 'V'].map((type) => Math.round(model.segments
+            .filter((s) => s.assignment === type).reduce((sum, s) => sum + Segment.length2d(s), 0)));
+        const load = (text: string) => {
+            const command = new Command(new Model());
+            assertEquals(ReadWrite.loadText(command, text), 'cp');
+            for (let i = 0; i < 1000 && command.anim(); i++);
+            return command;
+        };
+        const sheet = '1 0 0 400 0\n1 400 0 400 400\n1 400 400 0 400\n1 0 400 0 0\n';
+
+        it('draws the same pattern, one step per instruction', async () => {
+            for (const [name, faces] of [['square', 2], ['birdbase', 14]] as const) {
+                const text = await Deno.readTextFile(`test/fixtures/${name}.cp`);
+                const {model, instructions} = load(text);
+                assertEquals(lengths(model), lengths(ReadWrite.cpToModel(text)));
+                assertEquals(model.faces.length, faces);
+                assertEquals(instructions, ReadWrite.cpToInstructions(text)!.split('\n'));
+            }
+        });
+
+        it('draws a sheet which is not centered, and lines ending on other creases', () => {
+            const text = '1 0 0 300 0\n1 300 0 300 100\n1 300 100 0 100\n1 0 100 0 0\n2 0 0 300 100\n3 100 0 100 33.3333333\n';
+            const {model, instructions} = load(text);
+            assertEquals(instructions[0], 'd 200 66.666667');
+            assertEquals(lengths(model), [1067, 422, 44]);
+            assertEquals(model.faces.length, 3);
+        });
+
+        it('draws a grid with diagonals, crossing at points which are not round', () => {
+            const rows = [];
+            for (let i = 0; i < 6; i++) {
+                for (let j = 0; j < 6; j++) {
+                    const [x, y, step] = [i * 400 / 6, j * 400 / 6, 400 / 6];
+                    if (i) rows.push(`2 ${x} ${y} ${x} ${y + step}`);
+                    if (j) rows.push(`2 ${x} ${y} ${x + step} ${y}`);
+                    rows.push(`3 ${x} ${y} ${x + step} ${y + step}`);
+                }
+            }
+            const {model} = load(sheet + rows.join('\n'));
+            assertEquals(model.faces.length, 72);
+            assertEquals(lengths(model), [1600, 4000, 3394]);
+        });
+
+        it('keeps the pattern as it is when it cannot be drawn', () => {
+            const y = `${sheet}2 0 0 200 200\n2 400 0 200 200\n2 200 400 200 200\n`;
+            const triangle = '1 0 0 100 0\n1 100 0 0 100\n1 0 100 0 0\n';
+            for (const text of [y, triangle]) {
+                assertEquals(ReadWrite.cpToInstructions(text), null);
+                const {model, instructions} = load(text);
+                assertEquals(instructions, []);
+                assertEquals(model.segments.length, ReadWrite.cpToModel(text).segments.length);
+            }
+        });
     });
 
     it('modelToCp rounds the floating point noise of the coordinates', () => {
