@@ -24,6 +24,8 @@ export class Command {
     frozenAxes = new Map();
     // Side taken by the creases during the current line (Segment -> 'M' or 'V'), see observeFolds()
     folds = new Map();
+    // Positions seen by the last observeFolds() before the end of the line, see Model.stackFaces()
+    beforeLanding = null;
     // Interpolator used in anim() to map tn (time normalized) to tni (time interpolated)
     interpolator = Interpolator.LinearInterpolator;
     // Animation
@@ -59,6 +61,7 @@ export class Command {
         this.tni = 1;
         this.frozenAxes.clear();
         this.folds.clear();
+        this.beforeLanding = null;
         this.model.state = State.run;
     }
     get first() {
@@ -187,6 +190,7 @@ export class Command {
         this.tokenTodo.length = this.iToken;
         this.frozenAxes.clear();
         this.folds.clear();
+        this.beforeLanding = null;
         this.path = null;
         this.tpi = 0;
         this.tni = 1;
@@ -368,6 +372,7 @@ export class Command {
 
     // Remember on which side the creases are folding: once flat (180°), it can't be told anymore
     observeFolds() {
+        if (this.model.state !== State.anim || this.tni < 1) this.beforeLanding = this.model.snapshotPositions();
         for (const segment of this.model.segments) {
             const angle = this.model.foldAngle(segment);
             if (Math.abs(angle) > 10 && Math.abs(angle) < 170) this.folds.set(segment, angle < 0 ? 'M' : 'V');
@@ -383,9 +388,18 @@ export class Command {
         this.folds.clear();
     }
 
+    // Put the paper folded by the line on the right side of the layers it lands on
+    stackFaces(line) {
+        if (/(^| )(r|rotate) /.test(line) && this.beforeLanding?.length === this.model.points.length * 3) {
+            this.model.stackFaces(this.beforeLanding);
+        }
+        this.beforeLanding = null;
+    }
+
     record(idxBefore, idxAfter, path = null) {
         this.markFolds();
         const line = this.tokenTodo.slice(idxBefore, idxAfter).join(' ');
+        this.stackFaces(line);
         if (line === '' || line === '\n') return;
         if (this.instructions[this.cursor] !== line) {
             this.instructions.length = this.cursor;
@@ -546,17 +560,6 @@ function fit(cmd) {
     }
 }
 
-// Order faces front-to-back: the first face is set nearest the viewer, each
-// following one progressively behind it.
-function order(cmd) {
-    const faces = cmd.tokens('f');
-    faces.forEach((face, i) => {
-        const rank = faces.length - 1 - i;
-        const nz = Model.normal(face)[2];
-        face.offset = rank === 0 ? 0 : Math.sign(nz) * rank;
-    });
-}
-
 const COMMANDS = {};
 function on(names, command) {
     for (const name of names.split(/\s+/)) {
@@ -611,7 +614,6 @@ on('check', (cmd) => {
     cmd.model.checkSegments();
 });
 on('o offset', (cmd) => cmd.model.offset(Number.parseFloat(cmd.next()) / 10, cmd.tokens('f')));
-on('order', order);
 on('mountain mv', mark('M'));
 on('valley', mark('V'));
 on('unassign', mark('U'));

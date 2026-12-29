@@ -131,7 +131,7 @@ describe("ReadWrite", () => {
         await Deno.remove('test/test-faces.svg');
     });
 
-    it('svgFaceDepth accounts for the face offset (order/offset commands)', () => {
+    it('svgFaceDepth accounts for the face offset (folding, offset command)', () => {
         const model = new Model().init(200, 200);
         const face = model.faces[0];
         const flatDepth = ReadWrite.svgFaceDepth(face);

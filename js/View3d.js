@@ -292,11 +292,14 @@ export class View3d {
         }
     }
 
-    // Mean eye-space z of face vertices; lower = closer to camera.
+    // Mean distance of the face to the camera plane, where it is drawn, offset included;
+    // lower = closer to camera (eye-space z grows towards the viewer).
     faceDepth(face) {
         let z = 0;
         for (const p of face.points) z += p.zEye ?? p.z;
-        return z / face.points.length;
+        const n = this.normal(face.points), m = this.modelView;
+        const nz = m[2] * n[0] + m[6] * n[1] + m[10] * n[2];
+        return -z / face.points.length - (face.offset ?? 0) * nz;
     }
 
     // Render

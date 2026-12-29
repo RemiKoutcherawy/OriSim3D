@@ -173,10 +173,19 @@ describe("View3d", () => {
     assertEquals(view3d.normal(pts), [0, 0, 1]);
   });
 
-  it("faceDepth() averages eye-space z, falling back to z when zEye is unset", () => {
+  it("faceDepth() is lower for a closer face, offset included", () => {
     const view3d = Object.create(View3d.prototype);
-    const face = { points: [{ z: 1 }, { zEye: 5, z: 99 }, { z: 3 }] };
-    assertEquals(view3d.faceDepth(face), 3);
+    view3d.modelView = mat4.create();
+    const square = (z: number, offset = 0) => ({
+      offset,
+      points: [{ x: 0, y: 0, z }, { x: 1, y: 0, z }, { x: 0, y: 1, z }].map((p) => ({ ...p, zEye: z - 700 })),
+    });
+    assertEquals(view3d.faceDepth(square(0)), 700);
+    assertEquals(view3d.faceDepth(square(50)), 650);
+    assertEquals(view3d.faceDepth(square(0, 2)), 698);
+    // Seen from behind, the offset goes away from the viewer
+    view3d.modelView = mat4.rotateY(mat4.create(), mat4.create(), Math.PI);
+    assertEquals(view3d.faceDepth(square(0, 2)), 702);
   });
 
   it("syncCanvasSize() sets identical buffer sizes on canvas3d and overlay", () => {

@@ -2,12 +2,10 @@
 d 200 200
 t 100 tx -30
 c2d p1 p2
-o -1 f0
 c2d p0 p1
 t 500 r s6 -180 p3 p8 p2
 c3d p0 p1
 by3d p6 p1
-o -10 f1
 t 500 fit
 t 1000 r s9 -180 p2 a p5
 pause
@@ -15,7 +13,6 @@ pause
 d 200 200
 t 100 tx -30
 by2d p1 p3
-o -1 f1
 t 200 r s4 -180 p2
 split s4 0.5 sp p4
 p3d s0 p4
