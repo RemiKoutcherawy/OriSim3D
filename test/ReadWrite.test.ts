@@ -386,4 +386,20 @@ describe("ReadWrite", () => {
         assertEquals(auxiliary.segments[0].assignment, 'F');
         assertEquals(ReadWrite.modelToCp(auxiliary).startsWith('4 '), true);
     });
+
+    it('modelToCp writes the borders and the folds of a model made here, without any mark', () => {
+        const model = new Model().init(200, 200);
+        model.splitCross2d(model.points[0], model.points[1]);
+        const types = () => ReadWrite.modelToCp(model).trim().split('\n').map((line) => line[0]).sort().join('');
+        assertEquals(types(), '1111114');
+        const fold = model.segments.find((s) => s.p1.xf === 0 && s.p2.xf === 0)!;
+        const right = model.points.filter((p) => p.xf > 0);
+        model.rotate(fold, 90, right);
+        const side = types().at(-1)!;
+        assertEquals(['2', '3'].includes(side), true);
+        model.rotate(fold, -180, right);
+        assertEquals(types().at(-1), side === '2' ? '3' : '2');
+        fold.assignment = 'M';
+        assertEquals(types(), '1111112', 'the mark wins');
+    });
 });

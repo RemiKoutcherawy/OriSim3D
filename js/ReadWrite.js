@@ -23,6 +23,23 @@ function reviverFold(key, value) {
     }
 }
 
+// Line types of the .cp format; any other crease is an auxiliary line, type 4
+const CP_ASSIGNMENTS = {1: 'B', 2: 'M', 3: 'V'};
+const CP_TYPES = {B: 1, M: 2, V: 3};
+
+// The mark when there is one. Otherwise an edge with a single face is a border, and a fold
+// in progress gives its side; once flat (180°) the side is lost, so the crease stays auxiliary.
+function cpType(model, segment) {
+    const type = CP_TYPES[segment.assignment];
+    if (type) return type;
+    const faces = Model.incidentFaces(model, segment);
+    if (faces.length === 1) return CP_TYPES.B;
+    if (faces.length !== 2) return 4;
+    const angle = Model.signedDihedralAngle(faces[0], faces[1], segment.p1, segment.p2);
+    if (Math.abs(angle) < 1 || Math.abs(angle) > 179) return 4;
+    return angle < 0 ? CP_TYPES.M : CP_TYPES.V;
+}
+
 function parseCpLine(line) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) return null;
@@ -75,12 +92,13 @@ function cpSplitEndpoints(model, segment) {
             changed = true;
         }
     }
+    const start = {point: segment.p1, t: 0};
     const projected = group.flatMap((member) => [member.p1, member.p2]).map((point) => ({
         point,
         t: ux * (point.xf - segment.p1.xf) + uy * (point.yf - segment.p1.yf),
     }));
-    const first = projected.reduce((a, b) => a.t < b.t ? a : b);
-    const last = projected.reduce((a, b) => a.t > b.t ? a : b);
+    const first = projected.reduce((a, b) => a.t < b.t ? a : b, start);
+    const last = projected.reduce((a, b) => a.t > b.t ? a : b, start);
     return [first.point, last.point];
 }
 
@@ -189,7 +207,7 @@ export class ReadWrite {
             const p2 = point(line.x2, line.y2);
             if (p1 === p2) continue;
             const segment = model.addSegment(p1, p2);
-            segment.assignment = line.type === 1 ? 'B' : line.type === 2 ? 'M' : line.type === 3 ? 'V' : 'F';
+            segment.assignment = CP_ASSIGNMENTS[line.type] ?? 'F';
         }
         if (!model.points.length) return model;
         const {xMin, yMin, xMax, yMax} = model.get2DBounds();
@@ -280,8 +298,7 @@ export class ReadWrite {
 
     static modelToCp(model) {
         const lines = model.segments.map((segment) => {
-            const type = segment.assignment === 'B' ? 1 : segment.assignment === 'M' ? 2 : segment.assignment === 'V' ? 3 : 4;
-            return `${type} ${cpNumber(segment.p1.xf)} ${cpNumber(segment.p1.yf)} ${cpNumber(segment.p2.xf)} ${cpNumber(segment.p2.yf)}`;
+            return `${cpType(model, segment)} ${cpNumber(segment.p1.xf)} ${cpNumber(segment.p1.yf)} ${cpNumber(segment.p2.xf)} ${cpNumber(segment.p2.yf)}`;
         });
         return lines.length ? `${lines.join('\n')}\n` : '';
     }
