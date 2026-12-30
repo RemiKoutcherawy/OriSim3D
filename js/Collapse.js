@@ -713,43 +713,53 @@ export class Collapse {
     // the part is turned inside out, as in a reverse fold, its ridges stay in the plane and turn there.
     findGuides(start, creases) {
         const turns = this.faces.map((_, f) => collapseTurn(start[f], this.places[f]));
-        const isStill = (f) => turns[f] === null;
         const index = new Map(this.points.map((p, i) => [p, i]));
         const guides = new Map(), done = new Set();
         let isRigid = true;
-        for (let first = 0; first < this.faces.length; first++) {
-            if (isStill(first) || done.has(first)) continue;
-            const part = [first], line = turns[first];
-            done.add(first);
-            let up = 0;
-            // Point of each ridge on the line, null when it does not meet it
-            const ridges = new Map();
-            for (const f of part) {
-                for (const crease of creases) {
-                    if (crease.f !== f && crease.g !== f) continue;
-                    const g = crease.f === f ? crease.g : crease.f;
-                    const isSame = !isStill(g) && Math.abs(line.x - turns[g].x) < 1 && Math.abs(line.y - turns[g].y) < 1
-                        && Math.abs(line.dx * turns[g].dy - line.dy * turns[g].dx) < 1e-3;
-                    if (!isSame) {
-                        // Seen from the other side of the crease, a valley brings this part to the front
-                        up += crease.mark * collapseSide(start[g]);
-                        continue;
-                    }
-                    if (crease.mark !== crease.now) {
-                        const [a, b] = [crease.a, crease.b].map((p) => collapsePlace(start[f], p));
-                        const pivot = collapseMeet(line, a, b);
-                        for (const i of [crease.ia, crease.ib]) if (!ridges.get(i)) ridges.set(i, pivot);
-                    }
-                    if (done.has(g)) continue;
-                    done.add(g);
-                    part.push(g);
-                }
+        turns.forEach((line, first) => {
+            if (line === null || done.has(first)) return;
+            const {part, borders, inside} = this.turnedPart(first, turns, creases);
+            part.forEach((f) => done.add(f));
+            const ridges = inside.filter(({mark, now}) => mark !== now);
+            if (ridges.length) {
+                isRigid = false;
+                this.guideRidges(guides, ridges, line, start);
+                return;
             }
-            if (ridges.size) isRigid = false;
-            const points = ridges.size ? ridges.keys() : new Set(part.flatMap((f) => this.faces[f].points.map((p) => index.get(p))));
-            for (const i of points) guides.set(i, {line, side: ridges.size ? 0 : up < 0 ? -1 : 1, pivot: ridges.get(i)});
-        }
+            // Seen from the other side of the crease, a valley brings this part to the front
+            const up = borders.reduce((sum, {mark, other}) => sum + mark * collapseSide(start[other]), 0);
+            for (const p of part.flatMap((f) => this.faces[f].points)) guides.set(index.get(p), {line, side: up < 0 ? -1 : 1});
+        });
         return {points: guides, isRigid};
+    }
+
+    // Faces turned over the same line as this one and held together, with the creases inside this part and
+    // the ones on its border, `other` being the face beyond
+    turnedPart(first, turns, creases) {
+        const part = [first], line = turns[first], borders = [], inside = [];
+        const isSame = (turn) => turn !== null && Math.abs(line.x - turn.x) < 1 && Math.abs(line.y - turn.y) < 1
+            && Math.abs(line.dx * turn.dy - line.dy * turn.dx) < 1e-3;
+        for (const f of part) {
+            for (const crease of creases) {
+                if (crease.f !== f && crease.g !== f) continue;
+                const other = crease.f === f ? crease.g : crease.f;
+                if (!isSame(turns[other])) {
+                    borders.push({mark: crease.mark, other});
+                    continue;
+                }
+                inside.push(crease);
+                if (!part.includes(other)) part.push(other);
+            }
+        }
+        return {part, borders, inside};
+    }
+
+    // The ends of the ridges turn in the plane around the point where the ridge meets the line, if any
+    guideRidges(guides, ridges, line, start) {
+        for (const {a, b, ia, ib, f} of ridges) {
+            const pivot = collapseMeet(line, collapsePlace(start[f], a), collapsePlace(start[f], b));
+            for (const i of [ia, ib]) if (!guides.get(i)?.pivot) guides.set(i, {line, side: 0, pivot});
+        }
     }
 
     // Where the guided points are at time t, the others where they were
@@ -818,7 +828,7 @@ export class Collapse {
         const isExact = this.guides.isRigid && this.strain < 1e-6;
         for (const hinge of this.mesh.hinges) hinge.turned = hinge.start;
         const keys = [this.start];
-        for (let k = 1; k < this.keys.length && !isExact; k++) this.fill(keys, this.keys[k], COLLAPSE_HALVES);
+        for (const key of isExact ? [] : this.keys.slice(1)) this.fill(keys, key, COLLAPSE_HALVES);
         if (!isExact) this.keys = keys;
         this.count = this.keys.length - 1;
         this.times = [0];

@@ -23,11 +23,12 @@ function stepsIsOnLine(line, {a, b}) {
 }
 
 export class FoldingSteps {
+    steps = [];
+
     // `steps` lists the creases folded by each step, in order (Segment -> 1 for a valley, -1 for a
     // mountain). A crease can change side later on. Empty when no way was found. The whole pattern has to
     // fold flat, see Collapse.error.
     constructor(model) {
-        this.steps = [];
         this.faces = model.faces;
         this.creases = Collapse.creases(model);
         this.areas = this.faces.map(({points}) => Math.abs(Face.area2dFlat(points)));
@@ -89,8 +90,9 @@ export class FoldingSteps {
         const links = line.creases.map((c) => [partOf[this.creases[c].f], partOf[this.creases[c].g]]);
         const sides = [0], queue = [0];
         for (const part of queue) {
-            for (const [p, q] of links) {
-                const other = p === part ? q : q === part ? p : part;
+            for (const link of links) {
+                if (!link.includes(part)) continue;
+                const other = link[0] === part ? link[1] : link[0];
                 if (sides[other] !== undefined) continue;
                 sides[other] = 1 - sides[part];
                 queue.push(other);
@@ -132,25 +134,36 @@ export class FoldingSteps {
         start.lines = this.lines(start);
         const seen = new Set([folded.join()]);
         const complete = [];
-        for (let states = [start], depth = 0; states.length; depth++) {
-            const next = new Map();
-            for (const state of states) {
-                if (performance.now() > this.deadline) return complete;
-                for (const unfolded of this.unfold(state)) {
-                    const key = unfolded.folded.join();
-                    if (seen.has(key)) continue;
-                    unfolded.lines = this.lines(unfolded);
-                    if (unfolded.lines.length > state.lines.length) continue;
-                    unfolded.cost = state.cost + unfolded.lines.length + 0.3 * Math.max(1, 6 - depth) * unfolded.paper;
-                    // Every way to the flat sheet is worth a try
-                    if (!unfolded.lines.length) complete.push(unfolded);
-                    else if (!(next.get(key)?.cost <= unfolded.cost)) next.set(key, unfolded);
-                }
-            }
-            states = [...next.values()].sort((a, b) => a.cost - b.cost).slice(0, STEPS_WIDTH);
-            states.forEach((state) => seen.add(state.folded.join()));
+        let states = [start], depth = 0;
+        while (states.length && performance.now() < this.deadline) {
+            const next = states.flatMap((state) => this.unfoldBetter(state, seen, depth));
+            // Every way to the flat sheet is worth a try
+            complete.push(...next.filter(({lines}) => !lines.length));
+            const sorted = next.filter(({lines}) => lines.length).sort((a, b) => a.cost - b.cost);
+            // The first way to each state is the best one
+            const best = new Map();
+            for (const state of sorted) if (!best.has(state.key)) best.set(state.key, state);
+            states = [...best.values()].slice(0, STEPS_WIDTH);
+            states.forEach(({key}) => seen.add(key));
+            depth++;
         }
-        return complete.sort((a, b) => a.cost - b.cost).slice(0, STEPS_TRIES);
+        complete.sort((a, b) => a.cost - b.cost);
+        return complete.slice(0, STEPS_TRIES);
+    }
+
+    // States reached from this one which have not more lines, with their cost
+    unfoldBetter(state, seen, depth) {
+        const states = [];
+        if (performance.now() > this.deadline) return states;
+        for (const unfolded of this.unfold(state)) {
+            const key = unfolded.folded.join();
+            if (seen.has(key)) continue;
+            const lines = this.lines(unfolded);
+            if (lines.length > state.lines.length) continue;
+            const cost = state.cost + lines.length + 0.3 * Math.max(1, 6 - depth) * unfolded.paper;
+            states.push({...unfolded, key, lines, cost});
+        }
+        return states;
     }
 
     // Marks of the creases in each state, from the flat one to the folded one, so that the layers can be
