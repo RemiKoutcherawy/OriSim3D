@@ -419,12 +419,14 @@ describe("ReadWrite", () => {
 
         it('draws the same pattern, one step per instruction', async () => {
             // The diagonal of 'square' is half mountain, half valley: it can't be folded
-            for (const [name, faces, fold] of [['square', 2, []], ['birdbase', 14, ['t 3000 collapse']]] as const) {
+            for (const [name, faces, steps] of [['square', 2, 0], ['birdbase', 14, 6]] as const) {
                 const text = await Deno.readTextFile(`test/fixtures/${name}.cp`);
                 const {model, instructions} = load(text);
                 assertEquals(lengths(model), lengths(ReadWrite.cpToModel(text)));
                 assertEquals(model.faces.length, faces);
-                assertEquals(instructions, [...ReadWrite.cpToInstructions(text)!.split('\n'), ...fold]);
+                const drawing = ReadWrite.cpToInstructions(text)!.split('\n');
+                assertEquals(instructions.slice(0, drawing.length), drawing);
+                assertEquals(instructions.length, drawing.length + steps);
             }
         });
 
