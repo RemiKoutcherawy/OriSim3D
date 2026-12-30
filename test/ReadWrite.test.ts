@@ -492,6 +492,24 @@ describe("ReadWrite", () => {
             assertEquals(load(text).model.faces.length, 4);
         });
 
+        it('keeps borders and the four marks at a junction when a crease repeats a whole edge', () => {
+            const cross = '2 0 200 200 200\n3 400 200 200 200\n3 200 200 200 0\n2 200 200 200 400\n';
+            const duplicate = '3 400 0 0 0\n';
+            for (const text of [sheet + cross + duplicate, duplicate + sheet + cross]) {
+                const {model, instructions} = load(text);
+                assertEquals(instructions[0], 'd 200 200');
+                const reopened = load(ReadWrite.modelToCp(model)).model;
+                assertEquals(reopened.faces.length, 4);
+                assertEquals(lengths(reopened), [1600, 400, 400]);
+                const center = reopened.points.find((p) => p.xf === 0 && p.yf === 0);
+                const marks = reopened.segments.filter((s) => s.p1 === center || s.p2 === center).map((s) => {
+                    const p = s.p1 === center ? s.p2 : s.p1;
+                    return [p.xf, p.yf, s.assignment];
+                });
+                assertEquals(marks.sort(), [[-200, 0, 'M'], [0, -200, 'V'], [0, 200, 'M'], [200, 0, 'V']]);
+            }
+        });
+
         it('keeps the pattern as it is when it cannot be drawn', () => {
             const deadEnd = `${sheet}2 0 0 200 200\n`;
             const triangle = '1 0 0 100 0\n1 100 0 0 100\n1 0 100 0 0\n';
