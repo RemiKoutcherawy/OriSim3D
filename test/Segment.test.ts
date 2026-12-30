@@ -49,7 +49,7 @@ describe("CCW in 3D", () => {
     const d = Segment.CCW(v1, v2, v1);
     assertEquals(d, 0, "CCW with v1");
   });
-  it("End points", () => {
+  it("End points with v2", () => {
     const d = Segment.CCW(v1, v2, v2);
     assertEquals(d, 0, "CCW with v2");
   });

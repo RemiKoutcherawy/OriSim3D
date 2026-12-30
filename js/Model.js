@@ -34,23 +34,20 @@ function side2d(d, epsilon) {
 }
 
 export class Model {
+    // Core
+    points = [];
+    segments = [];
+    faces = [];
 
-    constructor() {
-        // Core
-        this.points = [];
-        this.segments = [];
-        this.faces = [];
+    // State of the model
+    state = State.run;
+    scale = 1;
 
-        // State of the model
-        this.state = State.run;
-        this.scale = 1;
-
-        // Helper
-        this.labels = false;
-        this.textures = false;
-        this.lines = true;   // render lines on 3d
-        this.snap = true;     // snap nearest points
-    }
+    // Helper
+    labels = false;
+    textures = false;
+    lines = true;   // render lines on 3d
+    snap = true;     // snap nearest points
 
     // Initialize with 2d coordinates
     init(width = 200, height = 200) {
@@ -177,54 +174,51 @@ export class Model {
         const left = [], right = [];
         const crossings = [];
         const epsilon = 1;
-        const side = (d) => {
-            if (Math.abs(d) <= epsilon) return 0;
-            if (d < 0) return -1;
-            return 1;
-        };
-
         // Begin with the last point
         let last = face.points[face.points.length - 1];
         let dLast = Face.planeToPointSignedDistance(plane, last);
         for (const current of face.points) {
             // Segment from previous to current
             const dCurrent = Face.planeToPointSignedDistance(plane, current);
-            const lastSide = side(dLast);
-            const currSide = side(dCurrent);
-            // last and current on the same side // 1, 2
-            if (lastSide && lastSide === currSide) {
-                (currSide < 0 ? left : right).push(current);
-            }
-            // current on plane // 3 4 5
-            else if (currSide === 0) {
-                left.push(current);
-                right.push(current);
-            }
-            // last on plane, current on left or right // 6 7
-            else if (lastSide === 0) {
-                (currSide < 0 ? left : right).push(current);
-            }
-            // last and current on different side, crossing // 8 9
-            else {
-                const inter = Face.intersectionPlaneSegment(plane, last, current);
-                if (inter) {
-                    Point.align2dFrom3d(last, current, inter);
-                    // Model is modified only if the split is committed
-                    crossings.push({inter, last, current});
-                    left.push(inter);
-                    right.push(inter);
-                }
-                (currSide < 0 ? left : right).push(current);
-            }
+            this.splitPlanePoint(plane, last, current, dLast, dCurrent, epsilon, left, right, crossings);
             last = current;
             dLast = dCurrent;
         }
-
         // Modify initial face and add new face if not degenerated
         // Discard degenerated polygons artifacts
         if (polygonArea3d(left) && polygonArea3d(right)) {
             this.commitCrossings(crossings, left, right, face);
             this.commitSplit(face, left, right);
+        }
+    }
+
+    splitPlanePoint(plane, last, current, dLast, dCurrent, epsilon, left, right, crossings) {
+        const lastSide = side2d(dLast, epsilon);
+        const currSide = side2d(dCurrent, epsilon);
+        // last and current on the same side // 1, 2
+        if (lastSide && lastSide === currSide) {
+            (currSide < 0 ? left : right).push(current);
+        }
+        // current on plane // 3 4 5
+        else if (currSide === 0) {
+            left.push(current);
+            right.push(current);
+        }
+        // last on plane, current on left or right // 6 7
+        else if (lastSide === 0) {
+            (currSide < 0 ? left : right).push(current);
+        }
+        // last and current on different side, crossing // 8 9
+        else {
+            const inter = Face.intersectionPlaneSegment(plane, last, current);
+            if (inter) {
+                Point.align2dFrom3d(last, current, inter);
+                // Model is modified only if the split is committed
+                crossings.push({inter, last, current});
+                left.push(inter);
+                right.push(inter);
+            }
+            (currSide < 0 ? left : right).push(current);
         }
     }
 
@@ -242,35 +236,7 @@ export class Model {
         for (const current of face.points) {
             // Segment from previous to current
             const dCurrent = Face.distance2dLineToPoint(a, b, current);
-            const lastSide = side2d(dLast, EPSILON);
-            const currSide = side2d(dCurrent, EPSILON);
-            // last and current on the same side // 1, 2
-            if (lastSide && lastSide === currSide) {
-                (currSide < 0 ? left : right).push(current);
-            }
-            // current on line // 3 4 5
-            else if (currSide === 0) {
-                // Don't split face if inter is on the line but not on the segment ab
-                if (Segment.intersectionFlat(a, b, last, current) === undefined) return;
-                left.push(current);
-                right.push(current);
-            }
-            // last on line, current on left or right // 6 7
-            else if (lastSide === 0) {
-                (currSide < 0 ? left : right).push(current);
-            }
-            // last and current on different side, crossing // 8 9
-            else {
-                const inter = Segment.intersectionFlat(a, b, last, current);
-                if (inter === undefined) return;
-                // Origami: lift 2d intersection onto the 3d crease
-                Point.align3dFrom2d(last, current, inter);
-                // Model is modified only if the split is committed
-                crossings.push({inter, last, current});
-                left.push(inter);
-                right.push(inter);
-                (currSide < 0 ? left : right).push(current);
-            }
+            if (!this.splitSegmentPoint(a, b, last, current, dLast, dCurrent, EPSILON, left, right, crossings)) return;
             last = current;
             dLast = dCurrent;
         }
@@ -280,6 +246,39 @@ export class Model {
             this.commitCrossings(crossings, left, right, face);
             this.commitSplit(face, left, right);
         }
+    }
+
+    splitSegmentPoint(a, b, last, current, dLast, dCurrent, epsilon, left, right, crossings) {
+        const lastSide = side2d(dLast, epsilon);
+        const currSide = side2d(dCurrent, epsilon);
+        // last and current on the same side // 1, 2
+        if (lastSide && lastSide === currSide) {
+            (currSide < 0 ? left : right).push(current);
+        }
+        // current on line // 3 4 5
+        else if (currSide === 0) {
+            // Don't split face if inter is on the line but not on the segment ab
+            if (Segment.intersectionFlat(a, b, last, current) === undefined) return false;
+            left.push(current);
+            right.push(current);
+        }
+        // last on line, current on left or right // 6 7
+        else if (lastSide === 0) {
+            (currSide < 0 ? left : right).push(current);
+        }
+        // last and current on different side, crossing // 8 9
+        else {
+            const inter = Segment.intersectionFlat(a, b, last, current);
+            if (inter === undefined) return false;
+            // Origami: lift 2d intersection onto the 3d crease
+            Point.align3dFrom2d(last, current, inter);
+            // Model is modified only if the split is committed
+            crossings.push({inter, last, current});
+            left.push(inter);
+            right.push(inter);
+            (currSide < 0 ? left : right).push(current);
+        }
+        return true;
     }
 
     // Add pending intersections to the model
@@ -305,25 +304,29 @@ export class Model {
         // Set Segment [last,current] to [last,inter]
         const segment = this.getSegment(last, current);
         if (segment) {
-            // When splitting a single face, any other face sharing this edge must also
-            // gain the point, or its polygon goes out of sync with the segment we're
-            // about to cut in two (a "T-junction"). Do this before splitting the
-            // segment, while it still connects last directly to current.
-            for (const sibling of Model.incidentFaces(this, segment)) {
-                if (sibling === face || sibling.points.includes(inter)) continue;
-                const pts = sibling.points;
-                for (let i = 0; i < pts.length; i++) {
-                    const next = pts[(i + 1) % pts.length];
-                    if ((pts[i] === last && next === current) || (pts[i] === current && next === last)) {
-                        pts.splice(i + 1, 0, inter);
-                        break;
-                    }
-                }
-            }
+            this.addIntersectionToSiblings(segment, face, inter, last, current);
             Model.splitSegment(segment, last, inter);
             this.addSegment(inter, current).assignment = segment.assignment;
         }
         return inter;
+    }
+
+    addIntersectionToSiblings(segment, face, inter, last, current) {
+        // When splitting a single face, any other face sharing this edge must also
+        // gain the point, or its polygon goes out of sync with the segment we're
+        // about to cut in two (a "T-junction"). Do this before splitting the
+        // segment, while it still connects last directly to current.
+        for (const sibling of Model.incidentFaces(this, segment)) {
+            if (sibling === face || sibling.points.includes(inter)) continue;
+            const pts = sibling.points;
+            for (let i = 0; i < pts.length; i++) {
+                const next = pts[(i + 1) % pts.length];
+                if ((pts[i] === last && next === current) || (pts[i] === current && next === last)) {
+                    pts.splice(i + 1, 0, inter);
+                    break;
+                }
+            }
+        }
     }
 
     static splitSegment(segment, last, inter) {
@@ -428,8 +431,8 @@ export class Model {
     splitByPath2d(a, b, inner) {
         const path = [a, ...inner, b];
         // 0 when aligned, up to the rounding noise
-        const sides = (p, q, r) => {
-            const area = Segment.CCWFlat(p, q, r);
+        const sides = (first, second, third) => {
+            const area = Segment.CCWFlat(first, second, third);
             return Math.abs(area) < 0.01 ? 0 : Math.sign(area);
         };
         const isCrossing = (p, q, r, s) => sides(p, q, r) * sides(p, q, s) < 0 && sides(r, s, p) * sides(r, s, q) < 0;
@@ -448,8 +451,9 @@ export class Model {
         const right = [...points.slice(end), a, ...inner];
         if (Math.min(Math.abs(Face.area2dFlat(left)), Math.abs(Face.area2dFlat(right))) < 0.01) return;
         // Origami: lift the new points onto the 3d face, from its widest corner
-        const corner = points.map((p, i) => [points.at(i - 1), p, points[(i + 1) % points.length]])
-            .reduce((m, c) => Math.abs(Segment.CCWFlat(...c)) > Math.abs(Segment.CCWFlat(...m)) ? c : m);
+        const corners = points.map((p, i) => [points.at(i - 1), p, points[(i + 1) % points.length]]);
+        const corner = corners.slice(1).reduce((m, c) =>
+            Math.abs(Segment.CCWFlat(...c)) > Math.abs(Segment.CCWFlat(...m)) ? c : m, corners[0]);
         const [o, u, v] = corner;
         const area = Segment.CCWFlat(o, u, v);
         for (const p of inner) {
@@ -491,7 +495,8 @@ export class Model {
 
     // Split faces by a plane between two lines [ab] [cd]
     bisector3d(a, b, c, d) {
-        const u = Vector3.normalize(Vector3.sub(b, a)), v = Vector3.normalize(Vector3.sub(d, c));
+        const direction = (from, to) => Vector3.normalize(Vector3.sub(to, from));
+        const u = direction(a, b), v = direction(c, d);
         // Choose points far from the center (which could be one of the ends)
         const farther = (m, n, p) => Vector3.distance(m, p) > Vector3.distance(n, p) ? m : n;
         const sin = Vector3.length3d(Vector3.cross(u, v));
@@ -597,27 +602,9 @@ export class Model {
         // The largest difference alone can go up on the way, stopping there would leave the point off its place
         for (let i = 0; i < 200; i++) {
             const prev = total;
-            max = total = 0;
-            // Pm is the medium point
-            const pm = new Vector3(0, 0, 0);
-            for (const s of segments) {
-                const lg3d = Segment.length3d(s) / this.scale;
-                if (lg3d === 0) continue;
-                const lg2d = Segment.length2d(s); // Should not change
-                const d = Math.abs(lg2d - lg3d);
-                if (d > max) max = d;
-                total += d * d;
-                // Move B = A + AB * r with r = l2d / l3d
-                // AB * r is based on length 3d to match length 2d
-                const r = lg2d / lg3d;
-                let other = null;
-                if (s.p2 === point) other = s.p1;
-                else if (s.p1 === point) other = s.p2;
-                if (!other) continue;
-                pm.x += other.x + (point.x - other.x) * r;
-                pm.y += other.y + (point.y - other.y) * r;
-                pm.z += other.z + (point.z - other.z) * r;
-            }
+            const {pm, max: currentMax, total: currentTotal} = this.adjustment(point, segments);
+            max = currentMax;
+            total = currentTotal;
             // Set Point with an average position taking all segments
             if (segments.length > 0) {
                 point.x = pm.x / segments.length;
@@ -627,6 +614,31 @@ export class Model {
             if (max <= 0.001 || total >= prev * (1 - 1e-9)) break;
         }
         return max;
+    }
+
+    adjustment(point, segments) {
+        let max = 0, total = 0;
+        // Pm is the medium point
+        const pm = new Vector3(0, 0, 0);
+        for (const s of segments) {
+            const lg3d = Segment.length3d(s) / this.scale;
+            if (lg3d === 0) continue;
+            const lg2d = Segment.length2d(s); // Should not change
+            const d = Math.abs(lg2d - lg3d);
+            if (d > max) max = d;
+            total += d * d;
+            // Move B = A + AB * r with r = l2d / l3d
+            // AB * r is based on length 3d to match length 2d
+            const r = lg2d / lg3d;
+            let other = null;
+            if (s.p2 === point) other = s.p1;
+            else if (s.p1 === point) other = s.p2;
+            if (!other) continue;
+            pm.x += other.x + (point.x - other.x) * r;
+            pm.y += other.y + (point.y - other.y) * r;
+            pm.z += other.z + (point.z - other.z) * r;
+        }
+        return {pm, max, total};
     }
 
     // Adjust list of points 3d
@@ -969,7 +981,10 @@ export class Model {
                 }, 0);
                 const from = sum / face.points.length;
                 const side = Math.sign(up(face));
-                (from > 1 ? above : from < -1 ? below : still).push({face, side, level: face.offset * side});
+                let destination = still;
+                if (from > 1) destination = above;
+                else if (from < -1) destination = below;
+                destination.push({face, side, level: face.offset * side});
             }
             this.separateLayers(above, step);
             this.separateLayers(below, step);
@@ -988,16 +1003,20 @@ export class Model {
         for (let pass = 0, moved = true; moved && pass < layers.length; pass++) {
             moved = false;
             for (const segment of this.segments) {
-                if (segment.assignment !== 'M' && segment.assignment !== 'V') continue;
-                const [a, b] = Model.incidentFaces(this, segment).map((face) => layers.find((layer) => layer.face === face));
-                if (!a || !b || a.side === b.side) continue;
-                const [turned, upright] = a.side < 0 ? [a, b] : [b, a];
-                const [over, under] = segment.assignment === 'V' ? [turned, upright] : [upright, turned];
-                if (over.level - under.level > 1e-6) continue;
-                over.level = under.level + step;
-                moved = true;
+                if (this.separateLayer(segment, layers, step)) moved = true;
             }
         }
+    }
+
+    separateLayer(segment, layers, step) {
+        if (segment.assignment !== 'M' && segment.assignment !== 'V') return false;
+        const [a, b] = Model.incidentFaces(this, segment).map((face) => layers.find((layer) => layer.face === face));
+        if (!a || !b || a.side === b.side) return false;
+        const [turned, upright] = a.side < 0 ? [a, b] : [b, a];
+        const [over, under] = segment.assignment === 'V' ? [turned, upright] : [upright, turned];
+        if (over.level - under.level > 1e-6) return false;
+        over.level = under.level + step;
+        return true;
     }
 
     static layerDepth(face) {

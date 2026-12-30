@@ -2,12 +2,12 @@ import {Point} from "./Point.js";
 import {Vector3} from './Vector3.js';
 
 export class Face {
+    offset = 0;
+    hover = false;
+    select = false;
 
     constructor(points) {
         this.points = points;
-        this.offset = 0;
-        this.hover = false;
-        this.select = false;
     }
 
     // Area 2d for an array of points

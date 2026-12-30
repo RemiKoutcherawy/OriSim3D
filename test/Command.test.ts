@@ -360,7 +360,7 @@ describe('Command', () => {
         assertEquals(Math.round(model.points[2].y), 200);
     });
 
-    it('undo', () => {
+    it('undo after an animated rotation', () => {
         cde.command('d 200 200').anim();
         assertEquals(Math.round(model.points[2].y), 200);
         cde.command('time 10 rotate S0 90 P2 P3');

@@ -1,13 +1,25 @@
 import {Model} from './Model.js';
 import {Segment} from './Segment.js';
 
+function viewValue(item, hovered, selected, normal) {
+    if (item.hover) return hovered;
+    if (item.select) return selected;
+    return normal;
+}
+
+function viewColor(item, normal) {
+    if (item.select) return 'red';
+    if (item.hover) return 'blue';
+    return normal;
+}
+
 export class View2d {
+    zoom = 1;
 
     constructor(model, canvas2d) {
         this.model = model;
         this.canvas2d = canvas2d;
         // User zoom and pan (canvas pixels), on top of the scale and center set by fit()
-        this.zoom = 1;
         this.panX = this.panY = 0;
         this.scale = 1;
         this.xOffset = this.yOffset = 0;
@@ -82,8 +94,8 @@ export class View2d {
             const xc = p.xf;
             const yc = -p.yf;
             context2d.beginPath();
-            context2d.arc(xc, yc, p.hover ? hoverRadius : p.select ? 2 * radius : radius, 0, 2 * Math.PI);
-            context2d.fillStyle = p.select ? 'red' : p.hover ? 'blue' : this.model.labels ? 'skyblue' : 'black';
+            context2d.arc(xc, yc, viewValue(p, hoverRadius, 2 * radius, radius), 0, 2 * Math.PI);
+            context2d.fillStyle = viewColor(p, this.model.labels ? 'skyblue' : 'black');
             context2d.fill();
 
             // Label, always on the hovered point
@@ -104,8 +116,8 @@ export class View2d {
 
             // Thin and black, unless selected or hovered
             Segment.stroke(context2d, s, xf1, yf1, xf2, yf2, {
-                color: s.select ? 'red' : s.hover ? 'blue' : 'black',
-                width: s.hover ? 6 : s.select ? 4 : undefined,
+                color: viewColor(s, 'black'),
+                width: viewValue(s, 6, 4, undefined),
                 unit: 1 / this.scale,
             });
             // Direction, index and angle only with the labels or on the hovered segment
@@ -121,13 +133,13 @@ export class View2d {
             context2d.lineTo(arrowX1, arrowY1);
             context2d.lineTo(arrowX2, arrowY2);
             context2d.closePath();
-            context2d.fillStyle = s.select ? 'red' : s.hover ? 'blue' : 'skyblue';
+            context2d.fillStyle = viewColor(s, 'skyblue');
             context2d.fill();
 
             // Circle with color for selected, bigger for hovered
             context2d.beginPath();
             context2d.arc(xc, yc, s.hover ? 12 : 8, 0, 2 * Math.PI);
-            context2d.fillStyle = s.select ? 'red' : s.hover ? 'blue' : 'lightgreen';
+            context2d.fillStyle = viewColor(s, 'lightgreen');
             context2d.fill();
 
             // Label
@@ -164,7 +176,7 @@ export class View2d {
                 cy += -p.yf;
             }
             context2d.closePath();
-            context2d.fillStyle = f.hover ? 'lightcyan' : f.select ? 'pink' : 'lightblue';
+            context2d.fillStyle = viewValue(f, 'lightcyan', 'pink', 'lightblue');
             context2d.fill();
             // Index and normal only with the labels or on the hovered face
             if (!this.model.labels && !f.hover) return;

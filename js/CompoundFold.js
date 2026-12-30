@@ -30,6 +30,23 @@ function compoundCenter(points) {
     return {xf: sum.xf / points.length, yf: sum.yf / points.length};
 }
 
+function compoundInside(p, ...corners) {
+    const signs = corners.map((q, i) => Math.sign(collapseDistance(q, corners[(i + 1) % corners.length], p)));
+    return signs.every((s) => s === signs[0]);
+}
+
+function compoundShut(places, f, g) {
+    return collapseSide(places[f]) !== collapseSide(places[g]);
+}
+
+function compoundTurned(front, [i, j]) {
+    return front > 0 ? [i, j] : [j, i];
+}
+
+function compoundUp(heights, i, j) {
+    return heights[i] > heights[j] ? [i, j] : [j, i];
+}
+
 // Second point of the line from o halfway between the directions of a and b
 function compoundBisector(o, a, b) {
     const [u, v] = [a, b].map((p) => {
@@ -82,19 +99,21 @@ export class CompoundFold extends Collapse {
         const creases = segments.map((segment) => ({segment, sides: Model.incidentFaces(this.model, segment)}))
             .filter(({sides}) => sides.length === 2);
         const queue = [faces[0]];
-        for (const face of queue) {
-            for (const {segment, sides} of creases) {
-                if (!sides.includes(face)) continue;
-                const other = sides[0] === face ? sides[1] : sides[0];
-                if (this.places.has(other)) continue;
-                const angle = Math.abs(this.model.foldAngle(segment));
-                if (angle > COMPOUND_ANGLE && angle < 180 - COMPOUND_ANGLE) throw new CollapseError('le papier doit être plié à plat');
-                const place = this.places.get(face);
-                this.places.set(other, angle > 90 ? collapseReflect(place, segment.p1, segment.p2) : place);
-                queue.push(other);
-            }
-        }
+        for (const face of queue) this.placeAdjacent(face, creases, queue);
         this.heights = new Map(faces.map((face) => [face, face.offset * collapseSide(this.places.get(face))]));
+    }
+
+    placeAdjacent(face, creases, queue) {
+        for (const {segment, sides} of creases) {
+            if (!sides.includes(face)) continue;
+            const other = sides[0] === face ? sides[1] : sides[0];
+            if (this.places.has(other)) continue;
+            const angle = Math.abs(this.model.foldAngle(segment));
+            if (angle > COMPOUND_ANGLE && angle < 180 - COMPOUND_ANGLE) throw new CollapseError('le papier doit être plié à plat');
+            const place = this.places.get(face);
+            this.places.set(other, angle > 90 ? collapseReflect(place, segment.p1, segment.p2) : place);
+            queue.push(other);
+        }
     }
 
     // Place of a point in the folded paper
@@ -146,15 +165,19 @@ export class CompoundFold extends Collapse {
             if (seen.has(face)) continue;
             for (const piece of this.cut(face, line)) {
                 seen.add(piece);
-                if (distance(compoundCenter(this.polygon(piece))) <= 0) continue;
-                found.add(piece);
-                for (const {ends, other} of this.edges(piece)) {
-                    if (!other || ends.every((p) => distance(p) < COMPOUND_LINE)) continue;
-                    if (!(isOpen && this.isClosed(piece, other))) queue.push(other);
-                }
+                this.reachPiece(piece, distance, found, queue, isOpen);
             }
         }
         return [...found];
+    }
+
+    reachPiece(piece, distance, found, queue, isOpen) {
+        if (distance(compoundCenter(this.polygon(piece))) <= 0) return;
+        found.add(piece);
+        for (const {ends, other} of this.edges(piece)) {
+            if (!other || ends.every((p) => distance(p) < COMPOUND_LINE)) continue;
+            if (!(isOpen && this.isClosed(piece, other))) queue.push(other);
+        }
     }
 
     // Reflect the pieces across a line of the folded paper, before the reflections they already have
@@ -261,39 +284,46 @@ export class CompoundFold extends Collapse {
         const foot = {xf: pb.xf + k * (pc.xf - pb.xf), yf: pb.yf + k * (pc.yf - pb.yf)};
         const {model} = this;
         const whole = model.faces.find((face) => [a, b, c].every((p) => face.points.includes(p)));
-        if (whole) {
-            const place = this.places.get(whole), back = compoundInverse(place), height = this.heights.get(whole);
-            const [i, e] = [center, foot].map((p) => collapsePlace(back, p)), count = model.faces.length;
-            model.splitByPath2d(a, b, [new Point(i.xf, i.yf)]);
-            const middle = model.getPoint(i.xf, i.yf);
-            model.splitByPath2d(c, middle, []);
-            if (!model.getPoint(e.xf, e.yf)) {
-                const side = model.segments.find(({p1, p2}) => Segment.distance2d(p1.xf, p1.yf, p2.xf, p2.yf, e.xf, e.yf) < 0.01);
-                if (side) model.splitSegmentOnPoint2d(side, e);
-            }
-            const end = model.getPoint(e.xf, e.yf);
-            if (end) model.splitByPath2d(middle, end, []);
-            for (const face of model.faces.slice(count)) {
-                this.places.set(face, place);
-                this.heights.set(face, height);
-            }
-        }
+        if (whole) this.cutWholeEar(whole, a, b, c, center, foot);
         const lines = [[pa, center], [pb, center], [pc, center], [center, foot]];
         let faces = this.beyond(this.facesAt(c), [pa, pb], pc);
-        if (!whole) for (const line of lines) faces = faces.flatMap((face) => this.cut(face, line));
-        const isIn = (p, ...corners) => {
-            const signs = corners.map((q, i) => Math.sign(collapseDistance(q, corners[(i + 1) % corners.length], p)));
-            return signs.every((s) => s === signs[0]);
-        };
-        for (const face of faces) {
-            const p = compoundCenter(this.polygon(face));
-            if (isIn(p, pa, center, pc)) this.reflect([face], [pa, center]);
-            else if (isIn(p, pb, foot, center)) this.reflect([face], [pb, center]);
-            else if (isIn(p, center, foot, pc)) {
-                this.reflect([face], [pb, center]);
-                this.reflect([face], [center, foot]);
-            } else if (!isIn(p, pa, pb, center)) throw new CollapseError('du papier dépasse du triangle');
+        if (!whole) faces = this.cutEarLines(faces, lines);
+        for (const face of faces) this.reflectEarFace(face, pa, pb, pc, center, foot);
+    }
+
+    cutWholeEar(whole, a, b, c, center, foot) {
+        const {model} = this;
+        const place = this.places.get(whole), back = compoundInverse(place), height = this.heights.get(whole);
+        const [i, e] = [center, foot].map((p) => collapsePlace(back, p)), count = model.faces.length;
+        model.splitByPath2d(a, b, [new Point(i.xf, i.yf)]);
+        const middle = model.getPoint(i.xf, i.yf);
+        model.splitByPath2d(c, middle, []);
+        if (!model.getPoint(e.xf, e.yf)) {
+            const side = model.segments.find(({p1, p2}) => Segment.distance2d(p1.xf, p1.yf, p2.xf, p2.yf, e.xf, e.yf) < 0.01);
+            if (side) model.splitSegmentOnPoint2d(side, e);
         }
+        const end = model.getPoint(e.xf, e.yf);
+        if (end) model.splitByPath2d(middle, end, []);
+        for (const face of model.faces.slice(count)) {
+            this.places.set(face, place);
+            this.heights.set(face, height);
+        }
+    }
+
+    cutEarLines(faces, lines) {
+        let pieces = faces;
+        for (const line of lines) pieces = pieces.flatMap((face) => this.cut(face, line));
+        return pieces;
+    }
+
+    reflectEarFace(face, pa, pb, pc, center, foot) {
+        const p = compoundCenter(this.polygon(face));
+        if (compoundInside(p, pa, center, pc)) this.reflect([face], [pa, center]);
+        else if (compoundInside(p, pb, foot, center)) this.reflect([face], [pb, center]);
+        else if (compoundInside(p, center, foot, pc)) {
+            this.reflect([face], [pb, center]);
+            this.reflect([face], [center, foot]);
+        } else if (!compoundInside(p, pa, pb, center)) throw new CollapseError('du papier dépasse du triangle');
     }
 
     // Final places, layers and motion, once the pieces and their reflections are known
@@ -307,7 +337,7 @@ export class CompoundFold extends Collapse {
         }, 0));
         const stills = this.faces.filter((face) => !this.moves.has(face));
         if (!stills.length) throw new CollapseError('tout le papier se plie, rien ne le tient');
-        const still = stills.reduce((max, face) => area(face) > area(max) ? face : max);
+        const still = stills.slice(1).reduce((max, face) => area(face) > area(max) ? face : max, stills[0]);
         this.still = this.faces.indexOf(still);
         this.laySheet();
         // From the plane of the folded paper to the pattern of the still face, the frame of Collapse
@@ -317,53 +347,73 @@ export class CompoundFold extends Collapse {
         const heights = this.faces.map((face) => this.heights.get(face));
         const index = new Map(this.points.map((p, i) => [p, i])), faceIndex = new Map(this.faces.map((face, i) => [face, i]));
         this.checkPlaces(before, after);
+        const creases = this.readCreases(model, before, after, heights, index, faceIndex, front);
+        const isStill = this.faces.map((face) => !this.moves.has(face));
+        this.places = after;
+        this.creases = creases;
+        this.prepareCompoundMotion(creases, index, deadline, heights, front, isStill, faceIndex);
+        this.startX = this.readPositions(heights.map((height) => (height - heights[this.still]) * front));
+    }
+
+    readCreases(model, before, after, heights, index, faceIndex, front) {
         const creases = [];
         this.segments = [];
         for (const segment of model.segments) {
             const [f, g] = Model.incidentFaces(model, segment).map((face) => faceIndex.get(face));
             if (g === undefined) continue;
-            const isShut = (places) => collapseSide(places[f]) !== collapseSide(places[g]);
             const {p1, p2, assignment} = segment;
             // Same rule as Model.checkAssignments(), then the mark when both layers are at the same height
             const gap = (heights[g] - heights[f]) * collapseSide(before[f]) * front;
-            const sign = Math.abs(gap) > 1e-6 ? Math.sign(gap) : assignment === 'M' ? -1 : 1;
-            const isFolded = isShut(after);
+            let sign = assignment === 'M' ? -1 : 1;
+            if (Math.abs(gap) > 1e-6) sign = Math.sign(gap);
+            const isFolded = compoundShut(after, f, g);
             creases.push({a: p1, b: p2, ia: index.get(p1), ib: index.get(p2), f, g, rank: 0,
-                angle: isFolded ? Math.PI : 0, isFree: isFolded, from: isShut(before) ? sign * Math.PI : 0});
+                angle: isFolded ? Math.PI : 0, isFree: isFolded, from: compoundShut(before, f, g) ? sign * Math.PI : 0});
             this.segments.push(segment);
         }
-        const up = (i, j) => heights[i] > heights[j] ? [i, j] : [j, i];
-        // Heights are given towards the viewer, the layers along the still face
-        const turned = ([i, j]) => front > 0 ? [i, j] : [j, i];
-        const isStill = this.faces.map((face) => !this.moves.has(face));
-        const asked = this.known.map((pair) => turned(pair.map((face) => faceIndex.get(face))));
+        return creases;
+    }
+
+    currentLayers(isStill, heights, front) {
         const current = [];
         for (let i = 0; i < this.faces.length; i++) {
             for (let j = i + 1; j < this.faces.length; j++) {
-                if (isStill[i] && isStill[j] && Math.abs(heights[i] - heights[j]) > 1e-6) current.push(turned(up(i, j)));
+                if (isStill[i] && isStill[j] && Math.abs(heights[i] - heights[j]) > 1e-6) {
+                    current.push(compoundTurned(front, compoundUp(heights, i, j)));
+                }
             }
         }
+        return current;
+    }
+
+    preferLayer(i, j, isStill, heights, front) {
+        const isUp = isStill[i] !== isStill[j] ? isStill[j] : heights[i] >= heights[j];
+        return isUp === front > 0 ? 1 : -1;
+    }
+
+    prepareCompoundMotion(creases, index, deadline, heights, front, isStill, faceIndex) {
+        // Heights are given towards the viewer, the layers along the still face
+        const asked = this.known.map((pair) => compoundTurned(front, pair.map((face) => faceIndex.get(face))));
+        const current = this.currentLayers(isStill, heights, front);
         // By default the paper that moves lands in front, and the other layers keep their order
-        const prefer = (i, j) => {
-            const isUp = isStill[i] !== isStill[j] ? isStill[j] : heights[i] >= heights[j];
-            return isUp === front > 0 ? 1 : -1;
-        };
-        this.places = after;
-        this.creases = creases;
+        const prefer = (i, j) => this.preferLayer(i, j, isStill, heights, front);
         // The layers that don't move keep their order. When it was already impossible, only their marks count.
         try {
             this.prepareMotion(creases, index, deadline, [...asked, ...current], prefer);
         } catch (error) {
             if (!(error instanceof CollapseError)) throw error;
-            creases.forEach((crease, i) => {
-                const {assignment} = this.segments[i], isMarked = assignment === 'M' || assignment === 'V';
-                if (!crease.angle || !crease.from || !isMarked || !isStill[crease.f] || !isStill[crease.g]) return;
-                crease.isFree = false;
-                crease.angle = assignment === 'V' ? Math.PI : -Math.PI;
-            });
+            this.freeStillCreases(creases, isStill);
             this.prepareMotion(creases, index, deadline, asked, prefer);
         }
-        this.startX = this.readPositions(heights.map((height) => (height - heights[this.still]) * front));
+    }
+
+    freeStillCreases(creases, isStill) {
+        creases.forEach((crease, i) => {
+            const {assignment} = this.segments[i], isMarked = assignment === 'M' || assignment === 'V';
+            if (!crease.angle || !crease.from || !isMarked || !isStill[crease.f] || !isStill[crease.g]) return;
+            crease.isFree = false;
+            crease.angle = assignment === 'V' ? Math.PI : -Math.PI;
+        });
     }
 
     // Each point must land at the same place with all its faces, and start where the paper is

@@ -1,4 +1,12 @@
 export class Point {
+    // Helper
+    hover = false;
+    select = false;
+    // xCanvas projected point in overlay
+    xCanvas = null;
+    yCanvas = null;
+    // hide labels
+    hidden = false;
 
     constructor(xf, yf, x=0, y=0, z=0) {
         this.xf = Number(xf);
@@ -6,14 +14,6 @@ export class Point {
         this.x = Number(x);
         this.y = Number(y);
         this.z = Number(z);
-        // Helper
-        this.hover = false;
-        this.select = false;
-        // xCanvas projected point in overlay
-        this.xCanvas = null;
-        this.yCanvas = null;
-        // hide labels
-        this.hidden = false;
     }
 
     // Adjust point i 2d coords on segment ab

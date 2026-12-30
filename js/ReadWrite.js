@@ -166,7 +166,7 @@ function cpFaces(segments) {
         Math.atan2(a.yf - p.yf, a.xf - p.xf) - Math.atan2(b.yf - p.yf, b.xf - p.xf))]));
     const faces = [];
     for (const [start, set] of neighbours) {
-        for (const first of [...set]) {
+        for (const first of set) {
             const points = [];
             let [p, q] = [start, first];
             // Each side of a crease is used once
@@ -208,7 +208,8 @@ function cpDraw(width, height, borders, creases, lines) {
     const model = new Model().init(width, height);
     const instructions = [`d ${width} ${height}`];
     const find = (point) => {
-        const nearest = model.points.reduce((m, p) => Point.distance2d(p, point) < Point.distance2d(m, point) ? p : m);
+        const nearest = model.points.slice(1).reduce((m, p) =>
+            Point.distance2d(p, point) < Point.distance2d(m, point) ? p : m, model.points[0]);
         return cpSamePoint(nearest, point) ? model.indexOf(nearest) : -1;
     };
     // Index of a point of the pattern, added on the segment it lies on if needed
@@ -373,7 +374,7 @@ export class ReadWrite {
         // 'by2d' misses the tiniest faces, 'path2d' does not: more instructions, but the whole pattern
         const instructions = cpDraw(width, height, borders, creases, cpLines(creases))
             ?? cpDraw(width, height, borders, creases, []);
-        return instructions && instructions.join('\n');
+        return instructions?.join('\n') ?? null;
     }
 
     static cpToModel(text) {
@@ -516,7 +517,7 @@ export class ReadWrite {
             yMax = Math.max(yMax, arrowBounds.yMax);
         }
         if (!Number.isFinite(xMin)) {
-            throw new Error('buildSVG: no projected canvas coordinates (set xCanvas/yCanvas first)');
+            throw new TypeError('buildSVG: no projected canvas coordinates (set xCanvas/yCanvas first)');
         }
         const pad = 10;
         const width = Math.max(xMax - xMin, 1) + 2 * pad;

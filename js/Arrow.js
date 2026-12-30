@@ -22,7 +22,8 @@ export class Arrow {
         const dx = x2 - x1, dy = y2 - y1;
         const length = Math.hypot(dx, dy);
         if (length < 1e-9) return null;
-        const bend = straight ? 0 : mountain ? -0.18 : 0.18;
+        let bend = mountain ? -0.18 : 0.18;
+        if (straight) bend = 0;
         const cx = (x1 + x2) / 2 - dy * bend, cy = (y1 + y2) / 2 + dx * bend;
         // Unit tangents at the start and at the tip, both at the same distance from the control point
         const arm = Math.hypot(x2 - cx, y2 - cy);

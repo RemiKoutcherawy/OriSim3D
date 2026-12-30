@@ -4,14 +4,15 @@ import {Point} from './Point.js';
 // Line of each crease assignment, in screen pixels; any other crease is a thin solid line
 const STYLES = {B: {width: 2, dash: []}, V: {width: 1.5, dash: [9, 5]}, M: {width: 1.5, dash: [12, 4, 2, 4]}};
 const UNMARKED = {width: 0.75, dash: []};
+const CLOSEST_EPSILON = 1e-6;
 
 export class Segment {
+    hover = false;
+    select = false;
 
     constructor(p1, p2, type) {
         this.p1 = p1;
         this.p2 = p2;
-        this.hover = false;
-        this.select = false;
         // FOLD crease assignment: M mountain, V valley, B boundary, F flat, U unassigned
         this.assignment = type || 'U';
     }
@@ -179,6 +180,24 @@ export class Segment {
         // A common end is the answer: computed again below, p and q would differ by a rounding error
         const common = [A, B].find((p) => [C, D].some((q) => p.x === q.x && p.y === q.y && p.z === q.z));
         if (common) return {p: common, q: common};
+        const AB = new Vector3(B.x - A.x, B.y - A.y, B.z - A.z);
+        const CD = new Vector3(D.x - C.x, D.y - C.y, D.z - C.z);
+        const CA = new Vector3(A.x - C.x, A.y - C.y, A.z - C.z); // C to A
+        const a = Vector3.dot(AB, AB); // squared length of AB
+        const e = Vector3.dot(CD, CD); // squared length of CD
+        const f = Vector3.dot(CD, CA);
+        if (a < CLOSEST_EPSILON && e < CLOSEST_EPSILON) {
+            // Both degenerate into points
+            // s = t = 0;
+            return {p: A, q: C};
+        }
+        const {s, t} = Segment.#closestParameters(AB, CD, CA, a, e, f);
+        const P = Vector3.add(new Vector3(A.x, A.y, A.z), (Vector3.scale(AB, s))); // P = a+s*(b-a)
+        const Q = Vector3.add(new Vector3(C.x, C.y, C.z), (Vector3.scale(CD, t))); // Q = c+t*(d-c)
+        return {p: P, q: Q};
+    }
+
+    static #closestParameters(AB, CD, CA, a, e, f) {
         // On AB segment we have: P(s)=A+s*(B-A)
         // On CD segment we have: Q(t)=C.p1+t*(D-C)
         // Vector PQ perpendicular to both lines: PQ(s,t).AB=0 PQ(s,t).CD=0
@@ -186,63 +205,40 @@ export class Segment {
         // (AB.AB)*s - (AB.CD)*t = -AB.r <=> a*s -b*t = -c
         // (AB.CD)*s - (CD.CD)*t = -CD.r <=> b*s -e*t = -f
         // Solved to s=(bf-ce)/(ae-bb) t=(af-bc)/(ae-bb)
-        let s, t, closest;
-        const EPSILON = 1e-6;
-        const AB = new Vector3(B.x - A.x, B.y - A.y, B.z - A.z);
-        const CD = new Vector3(D.x - C.x, D.y - C.y, D.z - C.z);
-        const CA = new Vector3(A.x - C.x, A.y - C.y, A.z - C.z); // C to A
-        const a = Vector3.dot(AB, AB); // squared length of AB
-        const e = Vector3.dot(CD, CD); // squared length of CD
-        const f = Vector3.dot(CD, CA);
         // Check for degeneration of segments into points
-        if (a < EPSILON && e < EPSILON) {
-            // Both degenerate into points
-            // s = t = 0;
-            closest = {p: A, q: C};
-        } else {
-            if (a < EPSILON) {
-                // AB segment degenerate into point
-                s = 0;
-                t = f / e; // s=0 => t=(b*s+f)/e = f/e
-                t = Math.max(0, Math.min(1, t));
-            } else {
-                const c = Vector3.dot(AB, CA);
-                if (e < EPSILON) {
-                    // CD segment degenerate into point
-                    t = 0;
-                    s = -c / a; // t=0 => s=(b*t-c)/a = -c/a
-                    s = Math.max(0, Math.min(1, s));
-                } else {
-                    // General case
-                    const b = Vector3.dot(AB, CD); // Delayed computation of b
-                    const denominator = a * e - b * b; // Denominator of cramer system
-                    // Segments not parallel, compute closest
-                    if (denominator !== 0) {
-                        s = (b * f - c * e) / denominator;
-                        s = Math.max(0, Math.min(1, s));
-                    } else {
-                        // Arbitrary point, here 0 => p1
-                        s = 0;
-                    }
-                    // Compute the closest on CD using s
-                    t = (b * s + f) / e;
-                    // if t in [0,1] done, else clamp t and recompute s
-                    if (t < 0) {
-                        t = 0;
-                        s = -c / a;
-                        s = Math.max(0, Math.min(1, s));
-                    } else if (t > 1) {
-                        t = 1;
-                        s = (b - c) / a;
-                        s = Math.max(0, Math.min(1, s));
-                    }
-                }
-            }
-            const P = Vector3.add(new Vector3(A.x, A.y, A.z), (Vector3.scale(AB, s))); // P = a+s*(b-a)
-            const Q = Vector3.add(new Vector3(C.x, C.y, C.z), (Vector3.scale(CD, t))); // Q = c+t*(d-c)
-            closest = {p: P, q: Q};
+        if (a < CLOSEST_EPSILON) {
+            // AB segment degenerate into point
+            const t = Math.max(0, Math.min(1, f / e)); // s=0 => t=(b*s+f)/e = f/e
+            return {s: 0, t};
         }
-        return closest;
+        const c = Vector3.dot(AB, CA);
+        if (e < CLOSEST_EPSILON) {
+            // CD segment degenerate into point
+            const s = Math.max(0, Math.min(1, -c / a)); // t=0 => s=(b*t-c)/a = -c/a
+            return {s, t: 0};
+        }
+        // General case
+        const b = Vector3.dot(AB, CD); // Delayed computation of b
+        const denominator = a * e - b * b; // Denominator of cramer system
+        let s;
+        // Segments not parallel, compute closest
+        if (denominator !== 0) {
+            s = Math.max(0, Math.min(1, (b * f - c * e) / denominator));
+        } else {
+            // Arbitrary point, here 0 => p1
+            s = 0;
+        }
+        // Compute the closest on CD using s
+        let t = (b * s + f) / e;
+        // if t in [0,1] done, else clamp t and recompute s
+        if (t < 0) {
+            t = 0;
+            s = Math.max(0, Math.min(1, -c / a));
+        } else if (t > 1) {
+            t = 1;
+            s = Math.max(0, Math.min(1, (b - c) / a));
+        }
+        return {s, t};
     }
 
     // 3d length3d (x, y, z)
