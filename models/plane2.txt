@@ -1,29 +1,31 @@
 // Paper airplane
-define 200 200
-// Center crease
-across2d p0 p1
-// Wing creases while the sheet is still flat
-across2d p4 p1
-across2d p4 p0
-// Fold top corners to the center
-bisector2d s2 s6
-bisector2d s11 s6
-t 200 r s16 -180 p2 p7
-t 200 r s20 180 p3 p9
-// Crease the folded flaps along the future wing line
-split s15 0.5
-split s3 0.5
-by3d p10 p14
-by3d p12 p15
-// Fold in half along the center
-t 200 r s6 180 p0 p8 p13 p12 p3 p9 p15
-// Fold both wings down
-t 200 r s9 180 p1 p11
-t 200 r s17 180 p0 p13
-// Open the wings to fly
-t 300 r s9 -90 p1 p11
-t 300 r s17 -90 p0 p13
-// Stand the fuselage up, wings toward the camera
-t 200 ty -90
-t 200 tx -35
-t 200 fit
+  define 200 200
+  textures lines
+  // Center crease
+  across2d p0 p1
+  // Wing creases while the sheet is still flat
+  across2d p4 p1
+  across2d p4 p0
+  // Fold top corners to the center
+  bisector2d s2 s6
+  bisector2d s11 s6
+  t 300 r s16 180 p2 p7
+  t 300 r s20 -180 p3 p9
+  // Crease the folded flaps along the future wing line
+  split s14 0.5
+  split s3 0.5
+  by2d p15 p14
+  // Fold in half along the center
+  t 300 r s24 170 p0 p8 p13 p12 p15
+  t 300 r s24 10 p1 p6 p10 p11 p14
+  // Open the wings to fly
+  t 300 r s13 80 p1 p11
+  t 300 r s12 80 p0 p12
+  // Stand the fuselage up, wings toward the camera
+  t 500 tz 90
+  t 500 tx 45
+  t 500 fit
+  // Show
+  iao
+  t 1000 z 0.5 0 0
+  t 1000 fit

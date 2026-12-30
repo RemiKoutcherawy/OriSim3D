@@ -647,9 +647,6 @@ function fit(cmd) {
     cmd.model.zoom(a, 0, 0);
     const k = s * (a * cmd.tpi - cmd.tni);
     cmd.model.movePoints(cmd.fitCx * k, cmd.fitCy * k, 0, cmd.model.points);
-    if (cmd.tni ===1) {
-        cmd.commandArea?.addLine(`// Fit: zoom ${Math.round(a * 100) / 100} 0 0 move ${Math.round(cmd.fitCx)} ${Math.round(cmd.fitCy)} 0`);
-    }
 }
 
 const COMMANDS = {};

@@ -9,7 +9,7 @@ p3d s0 p4
 b3d s7 s5
 t 1500 reverseInside p4 p7 p1
 check
-pause
+t 1000 // wait a second
 // Outside reverse fold: line p4 p5, tip p1
 d 200 200
 t 100 tx -30
@@ -20,7 +20,7 @@ split s3 0.4
 t 1500 reverseOutside p4 p5 p1
 t 500 fit
 check
-pause
+t 1000 // wait a second
 // Crimp fold: first line p4 p7, second line p9 p10, tip p1
 d 200 200
 t 100 tx -30
@@ -33,7 +33,7 @@ split s5 0.3
 split s10 0.3
 t 1500 crimpFold p4 p7 p9 p10 p1
 check
-pause
+t 1000 // wait a second
 // Squash fold: apex p6, hinge p8, tip p5
 d 200 200
 t 100 tx -30
@@ -42,7 +42,7 @@ c2d p0 p1
 t 500 r s6 180 p3 p7 p2
 t 1500 squashFold p6 p8 p5
 check
-pause
+t 1000 // wait a second
 // Swivel fold: a squash landing on p1 instead of the hinge
 d 200 200
 t 100 tx -30
@@ -51,14 +51,14 @@ c2d p0 p1
 t 500 r s6 180 p3 p7 p2
 t 1500 swivelFold p6 p8 p5 p1
 check
-pause
+t 1000 // wait a second
 // Rabbit ear: base p1 p3, corner p2 lying towards p3
 d 200 200
 t 100 tx -30
 by2d p1 p3
 t 1500 rabbitEar p1 p3 p2
 check
-pause
+t 1000 // wait a second
 // Petal folds: triangle, two inside reverse folds for the square base, two petal folds for the bird base
 d 200 200
 c2d p0 p1
