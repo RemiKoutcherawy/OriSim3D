@@ -393,7 +393,9 @@ export class ReadWrite {
             const p1 = point(line.x1, line.y1);
             const p2 = point(line.x2, line.y2);
             if (p1 === p2) continue;
-            model.addSegment(p1, p2).assignment = CP_ASSIGNMENTS[line.type] ?? 'F';
+            // addSegment reuses coincident edges. Keep the border, as in cpCutSegments.
+            const segment = model.addSegment(p1, p2);
+            if (segment.assignment !== 'B') segment.assignment = CP_ASSIGNMENTS[line.type] ?? 'F';
         }
         cpCutSegments(model);
         model.faces = cpFaces(model.segments);
