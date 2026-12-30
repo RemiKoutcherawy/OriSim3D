@@ -5,6 +5,7 @@ import {Point} from './Point.js';
 import {ReadWrite} from './ReadWrite.js';
 import {Vector3} from './Vector3.js';
 import {Arrow} from './Arrow.js';
+import {Collapse} from './Collapse.js';
 
 export class Command {
     model; // Current model
@@ -27,6 +28,8 @@ export class Command {
     folds = new Map();
     // Positions seen by the last observeFolds() before the end of the line, see Model.stackFaces()
     beforeLanding = null;
+    // Fold of the whole pattern during the current line, see Collapse
+    collapse = null;
     // Interpolator used in anim() to map tn (time normalized) to tni (time interpolated)
     interpolator = Interpolator.LinearInterpolator;
     // Animation
@@ -63,6 +66,7 @@ export class Command {
         this.frozenAxes.clear();
         this.folds.clear();
         this.beforeLanding = null;
+        this.collapse = null;
         this.model.state = State.run;
     }
     get first() {
@@ -192,6 +196,7 @@ export class Command {
         this.frozenAxes.clear();
         this.folds.clear();
         this.beforeLanding = null;
+        this.collapse = null;
         this.path = null;
         this.tpi = 0;
         this.tni = 1;
@@ -411,6 +416,28 @@ export class Command {
         this.paths[this.cursor] = path;
     }
 
+    // Add the fold of the whole pattern after the current step, without playing it: the paper stays
+    // flat, play or the timeline fold it. When the pattern can't be folded, say why.
+    prepareCollapse(duration = 3000) {
+        const collapse = new Collapse(this.model);
+        if (collapse.error) {
+            reportError(this, `Pliage non généré : ${collapse.error}`);
+            return false;
+        }
+        const count = 32, frames = [];
+        for (let i = 0; i <= count; i++) {
+            collapse.moveTo(i / count);
+            frames.push({tn: i / count, coords: this.model.snapshotPositions()});
+        }
+        collapse.stack();
+        const start = this.iToken;
+        this.tokenTodo.push('t', String(duration), 'collapse');
+        this.iToken = this.tokenTodo.length;
+        this.record(start, this.iToken, {duration, frames});
+        this.goTo(this.cursor - 1);
+        return true;
+    }
+
     // Execute one instruction from tokenTodo starting at idx on the model.
     execute(idx) {
         this.iToken = idx;
@@ -542,6 +569,22 @@ function rotate(cmd) {
     cmd.model.rotate(s, angle / 2, points);
 }
 
+// Fold all the creases marked mountain or valley at once. An overshooting interpolator is held at both ends.
+function collapse(cmd) {
+    if (!cmd.collapse) {
+        cmd.collapse = new Collapse(cmd.model);
+        if (cmd.collapse.error) reportError(cmd, `collapse : ${cmd.collapse.error}`);
+    }
+    const {collapse} = cmd;
+    if (!collapse.error) collapse.moveTo(cmd.tni);
+    if (cmd.tni !== 1) return;
+    cmd.collapse = null;
+    if (collapse.error) return;
+    collapse.stack();
+    // The pattern already says which creases are mountains
+    cmd.folds.clear();
+}
+
 function move(cmd) {
     const d = cmd.dt;
     const dx = Number(cmd.next()) * d;
@@ -616,6 +659,7 @@ on('bisector3dPoints', (cmd) => take(cmd, 'p', 3, 'bisector3dPoints needs 3 poin
 on('split splitSegment2d', splitSegment);
 
 on('r rotate', rotate);
+on('collapse', collapse);
 on('m move', move);
 on('mop moveOnPoint', (cmd) => {const pts = cmd.tokens('p');cmd.model.moveOnPoint(pts[0], pts);});
 on('mos moveOnSegment', (cmd) => cmd.model.moveOnSegment(cmd.token('s'), cmd.tokens('p')));

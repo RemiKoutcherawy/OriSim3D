@@ -74,6 +74,7 @@ open http://localhost:8000
 - Reads/writes models as either the native line-based command-script text format or FOLD-spec JSON (`vertices_coords`/`edges_vertices`/`faces_vertices`). `models/*.txt` are saved command scripts; `models/*.fold` is FOLD JSON.
 - A `.cp` is opened as a script: `ReadWrite.cpToInstructions` translates it, or returns null when it can't be drawn from edge to edge (crease stopping inside the sheet, sheet not rectangular); the model from `cpToModel` is then loaded without history.
 - `Face.offset` separates the layers of a flat pile, along the face normal. Folding sets it (`Model.stackFaces`, called by `Command.record`); the `offset` command only remains for compound folds and old scripts.
+- `collapse` folds every crease marked `M`/`V` at once (`js/Collapse.js`): final place of each face by reflections, layer order by constraint search, then a motion keeping the lengths (bars and hinges, L-BFGS), the points being pulled to their exact place at the end. It does not avoid collisions. Opening a `.cp` adds `t 3000 collapse` as the next step (`Command.prepareCollapse`), the paper staying flat until play.
 - Crease type lives on `Segment.assignment` (`M`/`V`/`B`), set by folding (`Command.markFolds`), by commands `mountain`/`valley` or by FOLD `edges_assignment`. The borders are `B` from `define` on. `Segment.stroke` draws the matching line in both views.
 
 ---
