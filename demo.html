@@ -41,7 +41,7 @@
     #timelineBar{position:absolute;top:8px;left:192px;z-index:10;display:flex;align-items:center;gap:8px;padding:6px 10px;background:#f6f8fa;border:1px solid black;border-radius:6px}
     #timeline{width:clamp(80px,calc(100vw - 300px),320px)}
     #timelineLabel{font:14px sans-serif;min-width:3.5em}
-    #burger span{display:block;width:22px;height:2px;margin:4px 0;background:#1f2328;transition:.15s}
+    #burger span{display:block;width:22px;height:2px;margin:4px 0;background:#1f2328;transition:transform .15s,opacity .15s}
     #burger[aria-expanded="true"] span:first-child{transform:translateY(6px) rotate(45deg)}
     #burger[aria-expanded="true"] span:nth-child(2){opacity:0}
     #burger[aria-expanded="true"] span:last-child{transform:translateY(-6px) rotate(-45deg)}
@@ -75,14 +75,14 @@
   <span></span><span></span><span></span>
 </button>
 <button id="undoBtn" data-load="undo" aria-label="Undo">
-  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 1 1 0 11H11"/></svg>
+  <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 1 1 0 11H11"/></svg>
 </button>
 <button id="redoBtn" data-load="redo" aria-label="Redo">
-  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 1 0 0 11H13"/></svg>
+  <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 1 0 0 11H13"/></svg>
 </button>
 <button id="runBtn" aria-label="Lecture / pause" aria-pressed="false">
-  <svg class="play" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l14 8-14 8z"/></svg>
-  <svg class="pause" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="5" x2="8" y2="19"/><line x1="16" y1="5" x2="16" y2="19"/></svg>
+  <svg class="play" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l14 8-14 8z"/></svg>
+  <svg class="pause" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="5" x2="8" y2="19"/><line x1="16" y1="5" x2="16" y2="19"/></svg>
 </button>
 <div id="timelineBar">
   <input type="range" id="timeline" min="0" max="0" value="0" aria-label="Étapes">
@@ -597,6 +597,14 @@ class Vector3 {
 
 
 class Point {
+    // Helper
+    hover = false;
+    select = false;
+    // xCanvas projected point in overlay
+    xCanvas = null;
+    yCanvas = null;
+    // hide labels
+    hidden = false;
 
     constructor(xf, yf, x=0, y=0, z=0) {
         this.xf = Number(xf);
@@ -604,14 +612,6 @@ class Point {
         this.x = Number(x);
         this.y = Number(y);
         this.z = Number(z);
-        // Helper
-        this.hover = false;
-        this.select = false;
-        // xCanvas projected point in overlay
-        this.xCanvas = null;
-        this.yCanvas = null;
-        // hide labels
-        this.hidden = false;
     }
 
     // Adjust point i 2d coords on segment ab
@@ -653,14 +653,15 @@ class Point {
 // Line of each crease assignment, in screen pixels; any other crease is a thin solid line
 const STYLES = {B: {width: 2, dash: []}, V: {width: 1.5, dash: [9, 5]}, M: {width: 1.5, dash: [12, 4, 2, 4]}};
 const UNMARKED = {width: 0.75, dash: []};
+const CLOSEST_EPSILON = 1e-6;
 
 class Segment {
+    hover = false;
+    select = false;
 
     constructor(p1, p2, type) {
         this.p1 = p1;
         this.p2 = p2;
-        this.hover = false;
-        this.select = false;
         // FOLD crease assignment: M mountain, V valley, B boundary, F flat, U unassigned
         this.assignment = type || 'U';
     }
@@ -828,6 +829,24 @@ class Segment {
         // A common end is the answer: computed again below, p and q would differ by a rounding error
         const common = [A, B].find((p) => [C, D].some((q) => p.x === q.x && p.y === q.y && p.z === q.z));
         if (common) return {p: common, q: common};
+        const AB = new Vector3(B.x - A.x, B.y - A.y, B.z - A.z);
+        const CD = new Vector3(D.x - C.x, D.y - C.y, D.z - C.z);
+        const CA = new Vector3(A.x - C.x, A.y - C.y, A.z - C.z); // C to A
+        const a = Vector3.dot(AB, AB); // squared length of AB
+        const e = Vector3.dot(CD, CD); // squared length of CD
+        const f = Vector3.dot(CD, CA);
+        if (a < CLOSEST_EPSILON && e < CLOSEST_EPSILON) {
+            // Both degenerate into points
+            // s = t = 0;
+            return {p: A, q: C};
+        }
+        const {s, t} = Segment.#closestParameters(AB, CD, CA, a, e, f);
+        const P = Vector3.add(new Vector3(A.x, A.y, A.z), (Vector3.scale(AB, s))); // P = a+s*(b-a)
+        const Q = Vector3.add(new Vector3(C.x, C.y, C.z), (Vector3.scale(CD, t))); // Q = c+t*(d-c)
+        return {p: P, q: Q};
+    }
+
+    static #closestParameters(AB, CD, CA, a, e, f) {
         // On AB segment we have: P(s)=A+s*(B-A)
         // On CD segment we have: Q(t)=C.p1+t*(D-C)
         // Vector PQ perpendicular to both lines: PQ(s,t).AB=0 PQ(s,t).CD=0
@@ -835,63 +854,40 @@ class Segment {
         // (AB.AB)*s - (AB.CD)*t = -AB.r <=> a*s -b*t = -c
         // (AB.CD)*s - (CD.CD)*t = -CD.r <=> b*s -e*t = -f
         // Solved to s=(bf-ce)/(ae-bb) t=(af-bc)/(ae-bb)
-        let s, t, closest;
-        const EPSILON = 1e-6;
-        const AB = new Vector3(B.x - A.x, B.y - A.y, B.z - A.z);
-        const CD = new Vector3(D.x - C.x, D.y - C.y, D.z - C.z);
-        const CA = new Vector3(A.x - C.x, A.y - C.y, A.z - C.z); // C to A
-        const a = Vector3.dot(AB, AB); // squared length of AB
-        const e = Vector3.dot(CD, CD); // squared length of CD
-        const f = Vector3.dot(CD, CA);
         // Check for degeneration of segments into points
-        if (a < EPSILON && e < EPSILON) {
-            // Both degenerate into points
-            // s = t = 0;
-            closest = {p: A, q: C};
-        } else {
-            if (a < EPSILON) {
-                // AB segment degenerate into point
-                s = 0;
-                t = f / e; // s=0 => t=(b*s+f)/e = f/e
-                t = Math.max(0, Math.min(1, t));
-            } else {
-                const c = Vector3.dot(AB, CA);
-                if (e < EPSILON) {
-                    // CD segment degenerate into point
-                    t = 0;
-                    s = -c / a; // t=0 => s=(b*t-c)/a = -c/a
-                    s = Math.max(0, Math.min(1, s));
-                } else {
-                    // General case
-                    const b = Vector3.dot(AB, CD); // Delayed computation of b
-                    const denominator = a * e - b * b; // Denominator of cramer system
-                    // Segments not parallel, compute closest
-                    if (denominator !== 0) {
-                        s = (b * f - c * e) / denominator;
-                        s = Math.max(0, Math.min(1, s));
-                    } else {
-                        // Arbitrary point, here 0 => p1
-                        s = 0;
-                    }
-                    // Compute the closest on CD using s
-                    t = (b * s + f) / e;
-                    // if t in [0,1] done, else clamp t and recompute s
-                    if (t < 0) {
-                        t = 0;
-                        s = -c / a;
-                        s = Math.max(0, Math.min(1, s));
-                    } else if (t > 1) {
-                        t = 1;
-                        s = (b - c) / a;
-                        s = Math.max(0, Math.min(1, s));
-                    }
-                }
-            }
-            const P = Vector3.add(new Vector3(A.x, A.y, A.z), (Vector3.scale(AB, s))); // P = a+s*(b-a)
-            const Q = Vector3.add(new Vector3(C.x, C.y, C.z), (Vector3.scale(CD, t))); // Q = c+t*(d-c)
-            closest = {p: P, q: Q};
+        if (a < CLOSEST_EPSILON) {
+            // AB segment degenerate into point
+            const t = Math.max(0, Math.min(1, f / e)); // s=0 => t=(b*s+f)/e = f/e
+            return {s: 0, t};
         }
-        return closest;
+        const c = Vector3.dot(AB, CA);
+        if (e < CLOSEST_EPSILON) {
+            // CD segment degenerate into point
+            const s = Math.max(0, Math.min(1, -c / a)); // t=0 => s=(b*t-c)/a = -c/a
+            return {s, t: 0};
+        }
+        // General case
+        const b = Vector3.dot(AB, CD); // Delayed computation of b
+        const denominator = a * e - b * b; // Denominator of cramer system
+        let s;
+        // Segments not parallel, compute closest
+        if (denominator !== 0) {
+            s = Math.max(0, Math.min(1, (b * f - c * e) / denominator));
+        } else {
+            // Arbitrary point, here 0 => p1
+            s = 0;
+        }
+        // Compute the closest on CD using s
+        let t = (b * s + f) / e;
+        // if t in [0,1] done, else clamp t and recompute s
+        if (t < 0) {
+            t = 0;
+            s = Math.max(0, Math.min(1, -c / a));
+        } else if (t > 1) {
+            t = 1;
+            s = Math.max(0, Math.min(1, (b - c) / a));
+        }
+        return {s, t};
     }
 
     // 3d length3d (x, y, z)
@@ -936,12 +932,12 @@ class Segment {
 
 
 class Face {
+    offset = 0;
+    hover = false;
+    select = false;
 
     constructor(points) {
         this.points = points;
-        this.offset = 0;
-        this.hover = false;
-        this.select = false;
     }
 
     // Area 2d for an array of points
@@ -1119,23 +1115,20 @@ function side2d(d, epsilon) {
 }
 
 class Model {
+    // Core
+    points = [];
+    segments = [];
+    faces = [];
 
-    constructor() {
-        // Core
-        this.points = [];
-        this.segments = [];
-        this.faces = [];
+    // State of the model
+    state = State.run;
+    scale = 1;
 
-        // State of the model
-        this.state = State.run;
-        this.scale = 1;
-
-        // Helper
-        this.labels = false;
-        this.textures = false;
-        this.lines = true;   // render lines on 3d
-        this.snap = true;     // snap nearest points
-    }
+    // Helper
+    labels = false;
+    textures = false;
+    lines = true;   // render lines on 3d
+    snap = true;     // snap nearest points
 
     // Initialize with 2d coordinates
     init(width = 200, height = 200) {
@@ -1262,54 +1255,51 @@ class Model {
         const left = [], right = [];
         const crossings = [];
         const epsilon = 1;
-        const side = (d) => {
-            if (Math.abs(d) <= epsilon) return 0;
-            if (d < 0) return -1;
-            return 1;
-        };
-
         // Begin with the last point
         let last = face.points[face.points.length - 1];
         let dLast = Face.planeToPointSignedDistance(plane, last);
         for (const current of face.points) {
             // Segment from previous to current
             const dCurrent = Face.planeToPointSignedDistance(plane, current);
-            const lastSide = side(dLast);
-            const currSide = side(dCurrent);
-            // last and current on the same side // 1, 2
-            if (lastSide && lastSide === currSide) {
-                (currSide < 0 ? left : right).push(current);
-            }
-            // current on plane // 3 4 5
-            else if (currSide === 0) {
-                left.push(current);
-                right.push(current);
-            }
-            // last on plane, current on left or right // 6 7
-            else if (lastSide === 0) {
-                (currSide < 0 ? left : right).push(current);
-            }
-            // last and current on different side, crossing // 8 9
-            else {
-                const inter = Face.intersectionPlaneSegment(plane, last, current);
-                if (inter) {
-                    Point.align2dFrom3d(last, current, inter);
-                    // Model is modified only if the split is committed
-                    crossings.push({inter, last, current});
-                    left.push(inter);
-                    right.push(inter);
-                }
-                (currSide < 0 ? left : right).push(current);
-            }
+            this.splitPlanePoint(plane, last, current, dLast, dCurrent, epsilon, left, right, crossings);
             last = current;
             dLast = dCurrent;
         }
-
         // Modify initial face and add new face if not degenerated
         // Discard degenerated polygons artifacts
         if (polygonArea3d(left) && polygonArea3d(right)) {
             this.commitCrossings(crossings, left, right, face);
             this.commitSplit(face, left, right);
+        }
+    }
+
+    splitPlanePoint(plane, last, current, dLast, dCurrent, epsilon, left, right, crossings) {
+        const lastSide = side2d(dLast, epsilon);
+        const currSide = side2d(dCurrent, epsilon);
+        // last and current on the same side // 1, 2
+        if (lastSide && lastSide === currSide) {
+            (currSide < 0 ? left : right).push(current);
+        }
+        // current on plane // 3 4 5
+        else if (currSide === 0) {
+            left.push(current);
+            right.push(current);
+        }
+        // last on plane, current on left or right // 6 7
+        else if (lastSide === 0) {
+            (currSide < 0 ? left : right).push(current);
+        }
+        // last and current on different side, crossing // 8 9
+        else {
+            const inter = Face.intersectionPlaneSegment(plane, last, current);
+            if (inter) {
+                Point.align2dFrom3d(last, current, inter);
+                // Model is modified only if the split is committed
+                crossings.push({inter, last, current});
+                left.push(inter);
+                right.push(inter);
+            }
+            (currSide < 0 ? left : right).push(current);
         }
     }
 
@@ -1327,35 +1317,7 @@ class Model {
         for (const current of face.points) {
             // Segment from previous to current
             const dCurrent = Face.distance2dLineToPoint(a, b, current);
-            const lastSide = side2d(dLast, EPSILON);
-            const currSide = side2d(dCurrent, EPSILON);
-            // last and current on the same side // 1, 2
-            if (lastSide && lastSide === currSide) {
-                (currSide < 0 ? left : right).push(current);
-            }
-            // current on line // 3 4 5
-            else if (currSide === 0) {
-                // Don't split face if inter is on the line but not on the segment ab
-                if (Segment.intersectionFlat(a, b, last, current) === undefined) return;
-                left.push(current);
-                right.push(current);
-            }
-            // last on line, current on left or right // 6 7
-            else if (lastSide === 0) {
-                (currSide < 0 ? left : right).push(current);
-            }
-            // last and current on different side, crossing // 8 9
-            else {
-                const inter = Segment.intersectionFlat(a, b, last, current);
-                if (inter === undefined) return;
-                // Origami: lift 2d intersection onto the 3d crease
-                Point.align3dFrom2d(last, current, inter);
-                // Model is modified only if the split is committed
-                crossings.push({inter, last, current});
-                left.push(inter);
-                right.push(inter);
-                (currSide < 0 ? left : right).push(current);
-            }
+            if (!this.splitSegmentPoint(a, b, last, current, dLast, dCurrent, EPSILON, left, right, crossings)) return;
             last = current;
             dLast = dCurrent;
         }
@@ -1365,6 +1327,39 @@ class Model {
             this.commitCrossings(crossings, left, right, face);
             this.commitSplit(face, left, right);
         }
+    }
+
+    splitSegmentPoint(a, b, last, current, dLast, dCurrent, epsilon, left, right, crossings) {
+        const lastSide = side2d(dLast, epsilon);
+        const currSide = side2d(dCurrent, epsilon);
+        // last and current on the same side // 1, 2
+        if (lastSide && lastSide === currSide) {
+            (currSide < 0 ? left : right).push(current);
+        }
+        // current on line // 3 4 5
+        else if (currSide === 0) {
+            // Don't split face if inter is on the line but not on the segment ab
+            if (Segment.intersectionFlat(a, b, last, current) === undefined) return false;
+            left.push(current);
+            right.push(current);
+        }
+        // last on line, current on left or right // 6 7
+        else if (lastSide === 0) {
+            (currSide < 0 ? left : right).push(current);
+        }
+        // last and current on different side, crossing // 8 9
+        else {
+            const inter = Segment.intersectionFlat(a, b, last, current);
+            if (inter === undefined) return false;
+            // Origami: lift 2d intersection onto the 3d crease
+            Point.align3dFrom2d(last, current, inter);
+            // Model is modified only if the split is committed
+            crossings.push({inter, last, current});
+            left.push(inter);
+            right.push(inter);
+            (currSide < 0 ? left : right).push(current);
+        }
+        return true;
     }
 
     // Add pending intersections to the model
@@ -1390,25 +1385,29 @@ class Model {
         // Set Segment [last,current] to [last,inter]
         const segment = this.getSegment(last, current);
         if (segment) {
-            // When splitting a single face, any other face sharing this edge must also
-            // gain the point, or its polygon goes out of sync with the segment we're
-            // about to cut in two (a "T-junction"). Do this before splitting the
-            // segment, while it still connects last directly to current.
-            for (const sibling of Model.incidentFaces(this, segment)) {
-                if (sibling === face || sibling.points.includes(inter)) continue;
-                const pts = sibling.points;
-                for (let i = 0; i < pts.length; i++) {
-                    const next = pts[(i + 1) % pts.length];
-                    if ((pts[i] === last && next === current) || (pts[i] === current && next === last)) {
-                        pts.splice(i + 1, 0, inter);
-                        break;
-                    }
-                }
-            }
+            this.addIntersectionToSiblings(segment, face, inter, last, current);
             Model.splitSegment(segment, last, inter);
             this.addSegment(inter, current).assignment = segment.assignment;
         }
         return inter;
+    }
+
+    addIntersectionToSiblings(segment, face, inter, last, current) {
+        // When splitting a single face, any other face sharing this edge must also
+        // gain the point, or its polygon goes out of sync with the segment we're
+        // about to cut in two (a "T-junction"). Do this before splitting the
+        // segment, while it still connects last directly to current.
+        for (const sibling of Model.incidentFaces(this, segment)) {
+            if (sibling === face || sibling.points.includes(inter)) continue;
+            const pts = sibling.points;
+            for (let i = 0; i < pts.length; i++) {
+                const next = pts[(i + 1) % pts.length];
+                if ((pts[i] === last && next === current) || (pts[i] === current && next === last)) {
+                    pts.splice(i + 1, 0, inter);
+                    break;
+                }
+            }
+        }
     }
 
     static splitSegment(segment, last, inter) {
@@ -1513,8 +1512,8 @@ class Model {
     splitByPath2d(a, b, inner) {
         const path = [a, ...inner, b];
         // 0 when aligned, up to the rounding noise
-        const sides = (p, q, r) => {
-            const area = Segment.CCWFlat(p, q, r);
+        const sides = (first, second, third) => {
+            const area = Segment.CCWFlat(first, second, third);
             return Math.abs(area) < 0.01 ? 0 : Math.sign(area);
         };
         const isCrossing = (p, q, r, s) => sides(p, q, r) * sides(p, q, s) < 0 && sides(r, s, p) * sides(r, s, q) < 0;
@@ -1533,8 +1532,9 @@ class Model {
         const right = [...points.slice(end), a, ...inner];
         if (Math.min(Math.abs(Face.area2dFlat(left)), Math.abs(Face.area2dFlat(right))) < 0.01) return;
         // Origami: lift the new points onto the 3d face, from its widest corner
-        const corner = points.map((p, i) => [points.at(i - 1), p, points[(i + 1) % points.length]])
-            .reduce((m, c) => Math.abs(Segment.CCWFlat(...c)) > Math.abs(Segment.CCWFlat(...m)) ? c : m);
+        const corners = points.map((p, i) => [points.at(i - 1), p, points[(i + 1) % points.length]]);
+        const corner = corners.slice(1).reduce((m, c) =>
+            Math.abs(Segment.CCWFlat(...c)) > Math.abs(Segment.CCWFlat(...m)) ? c : m, corners[0]);
         const [o, u, v] = corner;
         const area = Segment.CCWFlat(o, u, v);
         for (const p of inner) {
@@ -1576,7 +1576,8 @@ class Model {
 
     // Split faces by a plane between two lines [ab] [cd]
     bisector3d(a, b, c, d) {
-        const u = Vector3.normalize(Vector3.sub(b, a)), v = Vector3.normalize(Vector3.sub(d, c));
+        const direction = (from, to) => Vector3.normalize(Vector3.sub(to, from));
+        const u = direction(a, b), v = direction(c, d);
         // Choose points far from the center (which could be one of the ends)
         const farther = (m, n, p) => Vector3.distance(m, p) > Vector3.distance(n, p) ? m : n;
         const sin = Vector3.length3d(Vector3.cross(u, v));
@@ -1682,27 +1683,9 @@ class Model {
         // The largest difference alone can go up on the way, stopping there would leave the point off its place
         for (let i = 0; i < 200; i++) {
             const prev = total;
-            max = total = 0;
-            // Pm is the medium point
-            const pm = new Vector3(0, 0, 0);
-            for (const s of segments) {
-                const lg3d = Segment.length3d(s) / this.scale;
-                if (lg3d === 0) continue;
-                const lg2d = Segment.length2d(s); // Should not change
-                const d = Math.abs(lg2d - lg3d);
-                if (d > max) max = d;
-                total += d * d;
-                // Move B = A + AB * r with r = l2d / l3d
-                // AB * r is based on length 3d to match length 2d
-                const r = lg2d / lg3d;
-                let other = null;
-                if (s.p2 === point) other = s.p1;
-                else if (s.p1 === point) other = s.p2;
-                if (!other) continue;
-                pm.x += other.x + (point.x - other.x) * r;
-                pm.y += other.y + (point.y - other.y) * r;
-                pm.z += other.z + (point.z - other.z) * r;
-            }
+            const {pm, max: currentMax, total: currentTotal} = this.adjustment(point, segments);
+            max = currentMax;
+            total = currentTotal;
             // Set Point with an average position taking all segments
             if (segments.length > 0) {
                 point.x = pm.x / segments.length;
@@ -1712,6 +1695,31 @@ class Model {
             if (max <= 0.001 || total >= prev * (1 - 1e-9)) break;
         }
         return max;
+    }
+
+    adjustment(point, segments) {
+        let max = 0, total = 0;
+        // Pm is the medium point
+        const pm = new Vector3(0, 0, 0);
+        for (const s of segments) {
+            const lg3d = Segment.length3d(s) / this.scale;
+            if (lg3d === 0) continue;
+            const lg2d = Segment.length2d(s); // Should not change
+            const d = Math.abs(lg2d - lg3d);
+            if (d > max) max = d;
+            total += d * d;
+            // Move B = A + AB * r with r = l2d / l3d
+            // AB * r is based on length 3d to match length 2d
+            const r = lg2d / lg3d;
+            let other = null;
+            if (s.p2 === point) other = s.p1;
+            else if (s.p1 === point) other = s.p2;
+            if (!other) continue;
+            pm.x += other.x + (point.x - other.x) * r;
+            pm.y += other.y + (point.y - other.y) * r;
+            pm.z += other.z + (point.z - other.z) * r;
+        }
+        return {pm, max, total};
     }
 
     // Adjust list of points 3d
@@ -2054,7 +2062,10 @@ class Model {
                 }, 0);
                 const from = sum / face.points.length;
                 const side = Math.sign(up(face));
-                (from > 1 ? above : from < -1 ? below : still).push({face, side, level: face.offset * side});
+                let destination = still;
+                if (from > 1) destination = above;
+                else if (from < -1) destination = below;
+                destination.push({face, side, level: face.offset * side});
             }
             this.separateLayers(above, step);
             this.separateLayers(below, step);
@@ -2073,16 +2084,20 @@ class Model {
         for (let pass = 0, moved = true; moved && pass < layers.length; pass++) {
             moved = false;
             for (const segment of this.segments) {
-                if (segment.assignment !== 'M' && segment.assignment !== 'V') continue;
-                const [a, b] = Model.incidentFaces(this, segment).map((face) => layers.find((layer) => layer.face === face));
-                if (!a || !b || a.side === b.side) continue;
-                const [turned, upright] = a.side < 0 ? [a, b] : [b, a];
-                const [over, under] = segment.assignment === 'V' ? [turned, upright] : [upright, turned];
-                if (over.level - under.level > 1e-6) continue;
-                over.level = under.level + step;
-                moved = true;
+                if (this.separateLayer(segment, layers, step)) moved = true;
             }
         }
+    }
+
+    separateLayer(segment, layers, step) {
+        if (segment.assignment !== 'M' && segment.assignment !== 'V') return false;
+        const [a, b] = Model.incidentFaces(this, segment).map((face) => layers.find((layer) => layer.face === face));
+        if (!a || !b || a.side === b.side) return false;
+        const [turned, upright] = a.side < 0 ? [a, b] : [b, a];
+        const [over, under] = segment.assignment === 'V' ? [turned, upright] : [upright, turned];
+        if (over.level - under.level > 1e-6) return false;
+        over.level = under.level + step;
+        return true;
     }
 
     static layerDepth(face) {
@@ -2263,8 +2278,8 @@ function collapseIntersection(polygon, other) {
 function collapseCrosses(polygon, a, b) {
     let from = 0, to = 1;
     for (let i = 0; i < polygon.length; i++) {
-        const p = polygon[i], q = polygon[(i + 1) % polygon.length];
-        const d = collapseDistance(p, q, a) - 0.5, e = collapseDistance(p, q, b) - 0.5;
+        const start = polygon[i], end = polygon[(i + 1) % polygon.length];
+        const d = collapseDistance(start, end, a) - 0.5, e = collapseDistance(start, end, b) - 0.5;
         if (d <= 0 && e <= 0) return false;
         if (d < 0) from = Math.max(from, d / (d - e));
         if (e < 0) to = Math.min(to, d / (d - e));
@@ -2323,7 +2338,8 @@ function collapseRanks(creases, borders) {
         waits.push(isMixed(line) ? [other[0].c, line[0].c] : [line[0].c, other[0].c]);
     }
     const ranks = creases.map(() => 0);
-    for (let pass = 0, changed = true; changed; pass++) {
+    let pass = 0, changed = true;
+    while (changed) {
         if (pass > waits.length) return creases.map(() => 0);
         changed = false;
         for (const [first, then] of waits) {
@@ -2331,19 +2347,21 @@ function collapseRanks(creases, borders) {
             ranks[root(then)] = ranks[root(first)] + 1;
             changed = true;
         }
+        pass++;
     }
     return creases.map((_, c) => ranks[root(c)]);
 }
 
 // Order of the layers: a value 1 or -1 for each pair of faces lying on each other
 class LayerOrder {
+    constraints = [];
+
     // `known` lists faces already in order, [above, below]; `prefer(i, j)` is tried first where there is a choice
     constructor(places, creases, polygons, deadline, known = [], prefer = () => 1) {
         this.places = places;
         this.count = polygons.length;
         this.deadline = deadline;
         this.ids = new Map();
-        this.constraints = [];
         const commons = [];
         polygons.forEach((polygon, i) => {
             this.checkTime();
@@ -2399,30 +2417,36 @@ class LayerOrder {
         });
         placed.forEach((c, i) => {
             this.checkTime();
-            const {f, g, a, b} = c;
-            polygons.forEach((polygon, h) => {
-                if (h !== f && h !== g && collapseCrosses(polygon, a, b)) this.add('same', this.pair(f, h), this.pair(g, h));
-            });
-            const length = Math.hypot(b.xf - a.xf, b.yf - a.yf);
-            const along = (p) => ((p.xf - a.xf) * (b.xf - a.xf) + (p.yf - a.yf) * (b.yf - a.yf)) / length;
-            for (const d of placed.slice(i + 1)) {
-                if (Math.abs(collapseDistance(a, b, d.a)) > 0.5 || Math.abs(collapseDistance(a, b, d.b)) > 0.5) continue;
-                const u = along(d.a), v = along(d.b);
-                if (Math.min(length, Math.max(u, v)) - Math.max(0, Math.min(u, v)) <= COLLAPSE_LENGTH) continue;
-                // Sides are given along each crease, d can go the other way
-                const isSameSide = c.side === (u < v ? d.side : -d.side);
-                if (c.angle && d.angle) {
-                    if (isSameSide) this.add('folds', this.pair(f, d.f), this.pair(f, d.g), this.pair(g, d.f), this.pair(g, d.g));
-                } else if (c.angle || d.angle) {
-                    const [fold, flat] = c.angle ? [c, d] : [d, c];
-                    const h = isSameSide ? flat.f : flat.g;
-                    this.add('same', this.pair(fold.f, h), this.pair(fold.g, h));
-                } else {
-                    const [h, k] = isSameSide ? [d.f, d.g] : [d.g, d.f];
-                    this.add('same', this.pair(f, h), this.pair(g, k));
-                }
-            }
+            this.addCrossings(c, polygons);
+            const length = Math.hypot(c.b.xf - c.a.xf, c.b.yf - c.a.yf);
+            const along = (p) => ((p.xf - c.a.xf) * (c.b.xf - c.a.xf) + (p.yf - c.a.yf) * (c.b.yf - c.a.yf)) / length;
+            for (const d of placed.slice(i + 1)) this.addAligned(c, d, length, along);
         });
+    }
+
+    addCrossings({f, g, a, b}, polygons) {
+        polygons.forEach((polygon, h) => {
+            if (h !== f && h !== g && collapseCrosses(polygon, a, b)) this.add('same', this.pair(f, h), this.pair(g, h));
+        });
+    }
+
+    addAligned(c, d, length, along) {
+        const {f, g, a, b} = c;
+        if (Math.abs(collapseDistance(a, b, d.a)) > 0.5 || Math.abs(collapseDistance(a, b, d.b)) > 0.5) return;
+        const u = along(d.a), v = along(d.b);
+        if (Math.min(length, Math.max(u, v)) - Math.max(0, Math.min(u, v)) <= COLLAPSE_LENGTH) return;
+        // Sides are given along each crease, d can go the other way
+        const isSameSide = c.side === (u < v ? d.side : -d.side);
+        if (c.angle && d.angle) {
+            if (isSameSide) this.add('folds', this.pair(f, d.f), this.pair(f, d.g), this.pair(g, d.f), this.pair(g, d.g));
+        } else if (c.angle || d.angle) {
+            const [fold, flat] = c.angle ? [c, d] : [d, c];
+            const h = isSameSide ? flat.f : flat.g;
+            this.add('same', this.pair(fold.f, h), this.pair(fold.g, h));
+        } else {
+            const [h, k] = isSameSide ? [d.f, d.g] : [d.g, d.f];
+            this.add('same', this.pair(f, h), this.pair(g, k));
+        }
     }
 
     // Set a value and all the ones that follow from it, listed in `trail`. False when impossible.
@@ -2432,35 +2456,28 @@ class LayerOrder {
         const first = trail.push(id) - 1;
         for (let t = first; t < trail.length; t++) {
             for (const {rule, pairs} of this.uses[trail[t]]) {
-                const values = pairs.map((pair) => this.values[pair.id] * pair.sign);
-                const unknown = values.indexOf(0);
-                if (unknown === -1) {
-                    if (!COLLAPSE_RULES[rule](values)) return false;
-                    continue;
-                }
-                if (values.includes(0, unknown + 1)) continue;
-                const possible = [1, -1].filter((v) => COLLAPSE_RULES[rule](values.with(unknown, v)));
-                if (!possible.length) return false;
-                if (possible.length === 2) continue;
-                const pair = pairs[unknown];
-                this.values[pair.id] = possible[0] * pair.sign;
-                trail.push(pair.id);
+                if (!this.propagate(rule, pairs, trail)) return false;
             }
         }
         return true;
     }
 
+    propagate(rule, pairs, trail) {
+        const values = pairs.map((pair) => this.values[pair.id] * pair.sign);
+        const unknown = values.indexOf(0);
+        if (unknown === -1) return COLLAPSE_RULES[rule](values);
+        if (values.includes(0, unknown + 1)) return true;
+        const possible = [1, -1].filter((v) => COLLAPSE_RULES[rule](values.with(unknown, v)));
+        if (!possible.length) return false;
+        if (possible.length === 2) return true;
+        const pair = pairs[unknown];
+        this.values[pair.id] = possible[0] * pair.sign;
+        trail.push(pair.id);
+        return true;
+    }
+
     solve(creases, known, prefer) {
-        const impossible = () => { throw new CollapseError('aucun empilement des couches ne respecte les montagnes et vallées'); };
-        for (const {f, g, angle, isFree} of creases) {
-            const pair = angle && !isFree && this.pair(g, f);
-            // A valley brings g on the front of f
-            if (pair && !this.set(pair.id, Math.sign(angle) * collapseSide(this.places[f]) * pair.sign, [])) impossible();
-        }
-        for (const [i, j] of known) {
-            const pair = this.pair(i, j);
-            if (pair && !this.set(pair.id, pair.sign, [])) impossible();
-        }
+        this.setKnown(creases, known);
         const firsts = [...this.ids.keys()].map((key) => prefer(Math.floor(key / this.count), key % this.count));
         // Try one way, then the other, then go back on the previous choice
         const choices = [];
@@ -2474,19 +2491,40 @@ class LayerOrder {
                 continue;
             }
             trail.forEach((i) => { this.values[i] = 0; });
-            while (isSecond) {
-                const last = choices.pop();
-                if (!last) impossible();
-                last.trail.forEach((i) => { this.values[i] = 0; });
-                ({id, isSecond} = last);
-            }
-            isSecond = true;
+            ({id, isSecond} = this.backtrack(choices, id, isSecond));
         }
+    }
+
+    setKnown(creases, known) {
+        for (const {f, g, angle, isFree} of creases) {
+            const pair = angle && !isFree && this.pair(g, f);
+            // A valley brings g on the front of f
+            if (pair && !this.set(pair.id, Math.sign(angle) * collapseSide(this.places[f]) * pair.sign, [])) this.impossible();
+        }
+        for (const [i, j] of known) {
+            const pair = this.pair(i, j);
+            if (pair && !this.set(pair.id, pair.sign, [])) this.impossible();
+        }
+    }
+
+    impossible() {
+        throw new CollapseError('aucun empilement des couches ne respecte les montagnes et vallées');
+    }
+
+    backtrack(choices, id, isSecond) {
+        let current = id, second = isSecond;
+        while (second) {
+            const last = choices.pop();
+            if (!last) this.impossible();
+            last.trail.forEach((i) => { this.values[i] = 0; });
+            ({id: current, isSecond: second} = last);
+        }
+        return {id: current, isSecond: true};
     }
 
     // Height of each face, one step above the highest of the layers below it
     levels() {
-        const levels = Array(this.count).fill(0);
+        const levels = new Array(this.count).fill(0);
         const pairs = [...this.ids.keys()].map((key) => [Math.floor(key / this.count), key % this.count])
             .map(([i, j]) => this.above(i, j) > 0 ? [i, j] : [j, i]);
         // Bounded: layers can go round in a circle, each above the next, without a common part
@@ -2504,9 +2542,10 @@ class LayerOrder {
 
 // Paper made of triangles: the edges keep their length, the creases turn to their target angle
 class PaperMesh {
+    edges = [];
+
     constructor(points, faces, creases) {
         this.size = points.length * 3;
-        this.edges = [];
         const edges = new Map();
         const folds = new Map(creases.map((crease) => [`${Math.min(crease.ia, crease.ib)} ${Math.max(crease.ia, crease.ib)}`, crease]));
         faces.forEach((face, f) => {
@@ -2609,48 +2648,64 @@ class PaperMesh {
         return energy;
     }
 
+    measure(x, gradient, fixed, targets, goal, pull) {
+        const energy = this.energy(x, gradient, targets, goal, pull);
+        for (const p of fixed) gradient.fill(0, 3 * p, 3 * p + 3);
+        return energy;
+    }
+
+    static dot(u, v) {
+        let sum = 0;
+        for (let i = 0; i < u.length; i++) sum += u[i] * v[i];
+        return sum;
+    }
+
+    static addTo(u, k, v) {
+        for (let i = 0; i < u.length; i++) u[i] += k * v[i];
+    }
+
+    direction(gradient, memory) {
+        const move = gradient.map((v) => -v);
+        for (const step of memory.toReversed()) {
+            step.k = PaperMesh.dot(step.dx, move) / step.dxdg;
+            PaperMesh.addTo(move, -step.k, step.dg);
+        }
+        const last = memory.at(-1);
+        if (last) {
+            const scale = last.dxdg / PaperMesh.dot(last.dg, last.dg);
+            for (let i = 0; i < move.length; i++) move[i] *= scale;
+        }
+        for (const step of memory) PaperMesh.addTo(move, step.k - PaperMesh.dot(step.dg, move) / step.dxdg, step.dx);
+        return move;
+    }
+
+    lineSearch(x, from, move, energy, slope, longest, fixed, targets, goal, pull) {
+        const next = new Float64Array(this.size);
+        let size = Math.min(1, 10 / longest), reached = Infinity;
+        for (let tries = 0; tries < 20; tries++, size /= 2) {
+            x.set(from);
+            PaperMesh.addTo(x, size, move);
+            reached = this.measure(x, next, fixed, targets, goal, pull);
+            if (reached <= energy + 1e-4 * size * slope) break;
+        }
+        return {next, reached};
+    }
+
     // Move x to a rest position (L-BFGS), the points of `fixed` staying where they are
     relax(x, fixed, targets, goal, pull) {
         const n = this.size, memory = [];
-        const measure = (gradient) => {
-            const energy = this.energy(x, gradient, targets, goal, pull);
-            for (const p of fixed) gradient.fill(0, 3 * p, 3 * p + 3);
-            return energy;
-        };
-        const dot = (u, v) => {
-            let sum = 0;
-            for (let i = 0; i < n; i++) sum += u[i] * v[i];
-            return sum;
-        };
-        const addTo = (u, k, v) => { for (let i = 0; i < n; i++) u[i] += k * v[i]; };
-        let gradient = new Float64Array(n), energy = measure(gradient);
+        let gradient = new Float64Array(n), energy = this.measure(x, gradient, fixed, targets, goal, pull);
         for (let iteration = 0; iteration < COLLAPSE_ITERATIONS; iteration++) {
-            const move = gradient.map((v) => -v);
-            for (const step of memory.toReversed()) {
-                step.k = dot(step.dx, move) / step.dxdg;
-                addTo(move, -step.k, step.dg);
-            }
-            const last = memory.at(-1);
-            if (last) {
-                const scale = last.dxdg / dot(last.dg, last.dg);
-                for (let i = 0; i < n; i++) move[i] *= scale;
-            }
-            for (const step of memory) addTo(move, step.k - dot(step.dg, move) / step.dxdg, step.dx);
-            const slope = dot(gradient, move), longest = move.reduce((max, v) => Math.max(max, Math.abs(v)), 0);
+            const move = this.direction(gradient, memory);
+            const slope = PaperMesh.dot(gradient, move), longest = move.reduce((max, v) => Math.max(max, Math.abs(v)), 0);
             if (slope >= 0 || longest < 1e-6) break;
-            const from = x.slice(), next = new Float64Array(n);
-            let size = Math.min(1, 10 / longest), reached = Infinity;
-            for (let tries = 0; tries < 20; tries++, size /= 2) {
-                x.set(from);
-                addTo(x, size, move);
-                reached = measure(next);
-                if (reached <= energy + 1e-4 * size * slope) break;
-            }
-            if (!(reached < energy)) {
+            const from = x.slice();
+            const {next, reached} = this.lineSearch(x, from, move, energy, slope, longest, fixed, targets, goal, pull);
+            if (reached >= energy || Number.isNaN(reached)) {
                 x.set(from);
                 break;
             }
-            const dx = x.map((v, i) => v - from[i]), dg = next.map((v, i) => v - gradient[i]), dxdg = dot(dx, dg);
+            const dx = x.map((v, i) => v - from[i]), dg = next.map((v, i) => v - gradient[i]), dxdg = PaperMesh.dot(dx, dg);
             if (dxdg > 1e-10) memory.push({dx, dg, dxdg, k: 0});
             if (memory.length > 12) memory.shift();
             const gain = energy - reached;
@@ -2670,8 +2725,9 @@ class PaperMesh {
 
 class Collapse {
     // `error` says why the pattern can't be folded flat, null when it can
+    error = null;
+
     constructor(model, options) {
-        this.error = null;
         this.points = model.points;
         this.faces = model.faces;
         try {
@@ -2830,7 +2886,7 @@ class Collapse {
         const places = [];
         places[this.still] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
         for (const {a, b, h, f, g, side} of this.turns) places[g] = collapseTurn(places[f], a, b, side * angles[h]);
-        const x = new Float64Array(this.points.length * 3).fill(NaN);
+        const x = new Float64Array(this.points.length * 3).fill(Number.NaN);
         for (const [f, face] of this.faceIndexes.entries()) {
             const m = places[f];
             for (const i of face) {
@@ -2989,6 +3045,23 @@ function compoundCenter(points) {
     return {xf: sum.xf / points.length, yf: sum.yf / points.length};
 }
 
+function compoundInside(p, ...corners) {
+    const signs = corners.map((q, i) => Math.sign(collapseDistance(q, corners[(i + 1) % corners.length], p)));
+    return signs.every((s) => s === signs[0]);
+}
+
+function compoundShut(places, f, g) {
+    return collapseSide(places[f]) !== collapseSide(places[g]);
+}
+
+function compoundTurned(front, [i, j]) {
+    return front > 0 ? [i, j] : [j, i];
+}
+
+function compoundUp(heights, i, j) {
+    return heights[i] > heights[j] ? [i, j] : [j, i];
+}
+
 // Second point of the line from o halfway between the directions of a and b
 function compoundBisector(o, a, b) {
     const [u, v] = [a, b].map((p) => {
@@ -3041,19 +3114,21 @@ class CompoundFold extends Collapse {
         const creases = segments.map((segment) => ({segment, sides: Model.incidentFaces(this.model, segment)}))
             .filter(({sides}) => sides.length === 2);
         const queue = [faces[0]];
-        for (const face of queue) {
-            for (const {segment, sides} of creases) {
-                if (!sides.includes(face)) continue;
-                const other = sides[0] === face ? sides[1] : sides[0];
-                if (this.places.has(other)) continue;
-                const angle = Math.abs(this.model.foldAngle(segment));
-                if (angle > COMPOUND_ANGLE && angle < 180 - COMPOUND_ANGLE) throw new CollapseError('le papier doit être plié à plat');
-                const place = this.places.get(face);
-                this.places.set(other, angle > 90 ? collapseReflect(place, segment.p1, segment.p2) : place);
-                queue.push(other);
-            }
-        }
+        for (const face of queue) this.placeAdjacent(face, creases, queue);
         this.heights = new Map(faces.map((face) => [face, face.offset * collapseSide(this.places.get(face))]));
+    }
+
+    placeAdjacent(face, creases, queue) {
+        for (const {segment, sides} of creases) {
+            if (!sides.includes(face)) continue;
+            const other = sides[0] === face ? sides[1] : sides[0];
+            if (this.places.has(other)) continue;
+            const angle = Math.abs(this.model.foldAngle(segment));
+            if (angle > COMPOUND_ANGLE && angle < 180 - COMPOUND_ANGLE) throw new CollapseError('le papier doit être plié à plat');
+            const place = this.places.get(face);
+            this.places.set(other, angle > 90 ? collapseReflect(place, segment.p1, segment.p2) : place);
+            queue.push(other);
+        }
     }
 
     // Place of a point in the folded paper
@@ -3105,15 +3180,19 @@ class CompoundFold extends Collapse {
             if (seen.has(face)) continue;
             for (const piece of this.cut(face, line)) {
                 seen.add(piece);
-                if (distance(compoundCenter(this.polygon(piece))) <= 0) continue;
-                found.add(piece);
-                for (const {ends, other} of this.edges(piece)) {
-                    if (!other || ends.every((p) => distance(p) < COMPOUND_LINE)) continue;
-                    if (!(isOpen && this.isClosed(piece, other))) queue.push(other);
-                }
+                this.reachPiece(piece, distance, found, queue, isOpen);
             }
         }
         return [...found];
+    }
+
+    reachPiece(piece, distance, found, queue, isOpen) {
+        if (distance(compoundCenter(this.polygon(piece))) <= 0) return;
+        found.add(piece);
+        for (const {ends, other} of this.edges(piece)) {
+            if (!other || ends.every((p) => distance(p) < COMPOUND_LINE)) continue;
+            if (!(isOpen && this.isClosed(piece, other))) queue.push(other);
+        }
     }
 
     // Reflect the pieces across a line of the folded paper, before the reflections they already have
@@ -3220,39 +3299,46 @@ class CompoundFold extends Collapse {
         const foot = {xf: pb.xf + k * (pc.xf - pb.xf), yf: pb.yf + k * (pc.yf - pb.yf)};
         const {model} = this;
         const whole = model.faces.find((face) => [a, b, c].every((p) => face.points.includes(p)));
-        if (whole) {
-            const place = this.places.get(whole), back = compoundInverse(place), height = this.heights.get(whole);
-            const [i, e] = [center, foot].map((p) => collapsePlace(back, p)), count = model.faces.length;
-            model.splitByPath2d(a, b, [new Point(i.xf, i.yf)]);
-            const middle = model.getPoint(i.xf, i.yf);
-            model.splitByPath2d(c, middle, []);
-            if (!model.getPoint(e.xf, e.yf)) {
-                const side = model.segments.find(({p1, p2}) => Segment.distance2d(p1.xf, p1.yf, p2.xf, p2.yf, e.xf, e.yf) < 0.01);
-                if (side) model.splitSegmentOnPoint2d(side, e);
-            }
-            const end = model.getPoint(e.xf, e.yf);
-            if (end) model.splitByPath2d(middle, end, []);
-            for (const face of model.faces.slice(count)) {
-                this.places.set(face, place);
-                this.heights.set(face, height);
-            }
-        }
+        if (whole) this.cutWholeEar(whole, a, b, c, center, foot);
         const lines = [[pa, center], [pb, center], [pc, center], [center, foot]];
         let faces = this.beyond(this.facesAt(c), [pa, pb], pc);
-        if (!whole) for (const line of lines) faces = faces.flatMap((face) => this.cut(face, line));
-        const isIn = (p, ...corners) => {
-            const signs = corners.map((q, i) => Math.sign(collapseDistance(q, corners[(i + 1) % corners.length], p)));
-            return signs.every((s) => s === signs[0]);
-        };
-        for (const face of faces) {
-            const p = compoundCenter(this.polygon(face));
-            if (isIn(p, pa, center, pc)) this.reflect([face], [pa, center]);
-            else if (isIn(p, pb, foot, center)) this.reflect([face], [pb, center]);
-            else if (isIn(p, center, foot, pc)) {
-                this.reflect([face], [pb, center]);
-                this.reflect([face], [center, foot]);
-            } else if (!isIn(p, pa, pb, center)) throw new CollapseError('du papier dépasse du triangle');
+        if (!whole) faces = this.cutEarLines(faces, lines);
+        for (const face of faces) this.reflectEarFace(face, pa, pb, pc, center, foot);
+    }
+
+    cutWholeEar(whole, a, b, c, center, foot) {
+        const {model} = this;
+        const place = this.places.get(whole), back = compoundInverse(place), height = this.heights.get(whole);
+        const [i, e] = [center, foot].map((p) => collapsePlace(back, p)), count = model.faces.length;
+        model.splitByPath2d(a, b, [new Point(i.xf, i.yf)]);
+        const middle = model.getPoint(i.xf, i.yf);
+        model.splitByPath2d(c, middle, []);
+        if (!model.getPoint(e.xf, e.yf)) {
+            const side = model.segments.find(({p1, p2}) => Segment.distance2d(p1.xf, p1.yf, p2.xf, p2.yf, e.xf, e.yf) < 0.01);
+            if (side) model.splitSegmentOnPoint2d(side, e);
         }
+        const end = model.getPoint(e.xf, e.yf);
+        if (end) model.splitByPath2d(middle, end, []);
+        for (const face of model.faces.slice(count)) {
+            this.places.set(face, place);
+            this.heights.set(face, height);
+        }
+    }
+
+    cutEarLines(faces, lines) {
+        let pieces = faces;
+        for (const line of lines) pieces = pieces.flatMap((face) => this.cut(face, line));
+        return pieces;
+    }
+
+    reflectEarFace(face, pa, pb, pc, center, foot) {
+        const p = compoundCenter(this.polygon(face));
+        if (compoundInside(p, pa, center, pc)) this.reflect([face], [pa, center]);
+        else if (compoundInside(p, pb, foot, center)) this.reflect([face], [pb, center]);
+        else if (compoundInside(p, center, foot, pc)) {
+            this.reflect([face], [pb, center]);
+            this.reflect([face], [center, foot]);
+        } else if (!compoundInside(p, pa, pb, center)) throw new CollapseError('du papier dépasse du triangle');
     }
 
     // Final places, layers and motion, once the pieces and their reflections are known
@@ -3266,7 +3352,7 @@ class CompoundFold extends Collapse {
         }, 0));
         const stills = this.faces.filter((face) => !this.moves.has(face));
         if (!stills.length) throw new CollapseError('tout le papier se plie, rien ne le tient');
-        const still = stills.reduce((max, face) => area(face) > area(max) ? face : max);
+        const still = stills.slice(1).reduce((max, face) => area(face) > area(max) ? face : max, stills[0]);
         this.still = this.faces.indexOf(still);
         this.laySheet();
         // From the plane of the folded paper to the pattern of the still face, the frame of Collapse
@@ -3276,53 +3362,73 @@ class CompoundFold extends Collapse {
         const heights = this.faces.map((face) => this.heights.get(face));
         const index = new Map(this.points.map((p, i) => [p, i])), faceIndex = new Map(this.faces.map((face, i) => [face, i]));
         this.checkPlaces(before, after);
+        const creases = this.readCreases(model, before, after, heights, index, faceIndex, front);
+        const isStill = this.faces.map((face) => !this.moves.has(face));
+        this.places = after;
+        this.creases = creases;
+        this.prepareCompoundMotion(creases, index, deadline, heights, front, isStill, faceIndex);
+        this.startX = this.readPositions(heights.map((height) => (height - heights[this.still]) * front));
+    }
+
+    readCreases(model, before, after, heights, index, faceIndex, front) {
         const creases = [];
         this.segments = [];
         for (const segment of model.segments) {
             const [f, g] = Model.incidentFaces(model, segment).map((face) => faceIndex.get(face));
             if (g === undefined) continue;
-            const isShut = (places) => collapseSide(places[f]) !== collapseSide(places[g]);
             const {p1, p2, assignment} = segment;
             // Same rule as Model.checkAssignments(), then the mark when both layers are at the same height
             const gap = (heights[g] - heights[f]) * collapseSide(before[f]) * front;
-            const sign = Math.abs(gap) > 1e-6 ? Math.sign(gap) : assignment === 'M' ? -1 : 1;
-            const isFolded = isShut(after);
+            let sign = assignment === 'M' ? -1 : 1;
+            if (Math.abs(gap) > 1e-6) sign = Math.sign(gap);
+            const isFolded = compoundShut(after, f, g);
             creases.push({a: p1, b: p2, ia: index.get(p1), ib: index.get(p2), f, g, rank: 0,
-                angle: isFolded ? Math.PI : 0, isFree: isFolded, from: isShut(before) ? sign * Math.PI : 0});
+                angle: isFolded ? Math.PI : 0, isFree: isFolded, from: compoundShut(before, f, g) ? sign * Math.PI : 0});
             this.segments.push(segment);
         }
-        const up = (i, j) => heights[i] > heights[j] ? [i, j] : [j, i];
-        // Heights are given towards the viewer, the layers along the still face
-        const turned = ([i, j]) => front > 0 ? [i, j] : [j, i];
-        const isStill = this.faces.map((face) => !this.moves.has(face));
-        const asked = this.known.map((pair) => turned(pair.map((face) => faceIndex.get(face))));
+        return creases;
+    }
+
+    currentLayers(isStill, heights, front) {
         const current = [];
         for (let i = 0; i < this.faces.length; i++) {
             for (let j = i + 1; j < this.faces.length; j++) {
-                if (isStill[i] && isStill[j] && Math.abs(heights[i] - heights[j]) > 1e-6) current.push(turned(up(i, j)));
+                if (isStill[i] && isStill[j] && Math.abs(heights[i] - heights[j]) > 1e-6) {
+                    current.push(compoundTurned(front, compoundUp(heights, i, j)));
+                }
             }
         }
+        return current;
+    }
+
+    preferLayer(i, j, isStill, heights, front) {
+        const isUp = isStill[i] !== isStill[j] ? isStill[j] : heights[i] >= heights[j];
+        return isUp === front > 0 ? 1 : -1;
+    }
+
+    prepareCompoundMotion(creases, index, deadline, heights, front, isStill, faceIndex) {
+        // Heights are given towards the viewer, the layers along the still face
+        const asked = this.known.map((pair) => compoundTurned(front, pair.map((face) => faceIndex.get(face))));
+        const current = this.currentLayers(isStill, heights, front);
         // By default the paper that moves lands in front, and the other layers keep their order
-        const prefer = (i, j) => {
-            const isUp = isStill[i] !== isStill[j] ? isStill[j] : heights[i] >= heights[j];
-            return isUp === front > 0 ? 1 : -1;
-        };
-        this.places = after;
-        this.creases = creases;
+        const prefer = (i, j) => this.preferLayer(i, j, isStill, heights, front);
         // The layers that don't move keep their order. When it was already impossible, only their marks count.
         try {
             this.prepareMotion(creases, index, deadline, [...asked, ...current], prefer);
         } catch (error) {
             if (!(error instanceof CollapseError)) throw error;
-            creases.forEach((crease, i) => {
-                const {assignment} = this.segments[i], isMarked = assignment === 'M' || assignment === 'V';
-                if (!crease.angle || !crease.from || !isMarked || !isStill[crease.f] || !isStill[crease.g]) return;
-                crease.isFree = false;
-                crease.angle = assignment === 'V' ? Math.PI : -Math.PI;
-            });
+            this.freeStillCreases(creases, isStill);
             this.prepareMotion(creases, index, deadline, asked, prefer);
         }
-        this.startX = this.readPositions(heights.map((height) => (height - heights[this.still]) * front));
+    }
+
+    freeStillCreases(creases, isStill) {
+        creases.forEach((crease, i) => {
+            const {assignment} = this.segments[i], isMarked = assignment === 'M' || assignment === 'V';
+            if (!crease.angle || !crease.from || !isMarked || !isStill[crease.f] || !isStill[crease.g]) return;
+            crease.isFree = false;
+            crease.angle = assignment === 'V' ? Math.PI : -Math.PI;
+        });
     }
 
     // Each point must land at the same place with all its faces, and start where the paper is
@@ -3532,7 +3638,8 @@ class Arrow {
         const dx = x2 - x1, dy = y2 - y1;
         const length = Math.hypot(dx, dy);
         if (length < 1e-9) return null;
-        const bend = straight ? 0 : mountain ? -0.18 : 0.18;
+        let bend = mountain ? -0.18 : 0.18;
+        if (straight) bend = 0;
         const cx = (x1 + x2) / 2 - dy * bend, cy = (y1 + y2) / 2 + dx * bend;
         // Unit tangents at the start and at the tip, both at the same distance from the control point
         const arm = Math.hypot(x2 - cx, y2 - cy);
@@ -3754,7 +3861,7 @@ function cpFaces(segments) {
         Math.atan2(a.yf - p.yf, a.xf - p.xf) - Math.atan2(b.yf - p.yf, b.xf - p.xf))]));
     const faces = [];
     for (const [start, set] of neighbours) {
-        for (const first of [...set]) {
+        for (const first of set) {
             const points = [];
             let [p, q] = [start, first];
             // Each side of a crease is used once
@@ -3796,7 +3903,8 @@ function cpDraw(width, height, borders, creases, lines) {
     const model = new Model().init(width, height);
     const instructions = [`d ${width} ${height}`];
     const find = (point) => {
-        const nearest = model.points.reduce((m, p) => Point.distance2d(p, point) < Point.distance2d(m, point) ? p : m);
+        const nearest = model.points.slice(1).reduce((m, p) =>
+            Point.distance2d(p, point) < Point.distance2d(m, point) ? p : m, model.points[0]);
         return cpSamePoint(nearest, point) ? model.indexOf(nearest) : -1;
     };
     // Index of a point of the pattern, added on the segment it lies on if needed
@@ -3961,7 +4069,7 @@ class ReadWrite {
         // 'by2d' misses the tiniest faces, 'path2d' does not: more instructions, but the whole pattern
         const instructions = cpDraw(width, height, borders, creases, cpLines(creases))
             ?? cpDraw(width, height, borders, creases, []);
-        return instructions && instructions.join('\n');
+        return instructions?.join('\n') ?? null;
     }
 
     static cpToModel(text) {
@@ -4104,7 +4212,7 @@ class ReadWrite {
             yMax = Math.max(yMax, arrowBounds.yMax);
         }
         if (!Number.isFinite(xMin)) {
-            throw new Error('buildSVG: no projected canvas coordinates (set xCanvas/yCanvas first)');
+            throw new TypeError('buildSVG: no projected canvas coordinates (set xCanvas/yCanvas first)');
         }
         const pad = 10;
         const width = Math.max(xMax - xMin, 1) + 2 * pad;
@@ -4844,7 +4952,7 @@ function take(cmd, prefix, n, label, apply) {
 function takeOne(cmd, prefixes, label, apply) {
     const start = cmd.iToken;
     const list = prefixes.map((prefix) => cmd.token(prefix));
-    if (list.some((o) => o === undefined)) {
+    if (list.includes(undefined)) {
         const got = cmd.tokenTodo.slice(start, cmd.iToken).join(' ');
         reportError(cmd, `${label} (got: ${got})`);
         return;
@@ -5657,11 +5765,11 @@ class View3d {
 
 class Label {
     static size = 20;
+    n = 0;
 
     constructor(x, y) {
         this.x = x;
         this.y = y;
-        this.n = 0;
     }
 
     getX() {
@@ -5922,16 +6030,17 @@ const SNAP_ANGLE = 45;
 const ASSIGN_COMMANDS = {M: 'mountain', V: 'valley', U: 'unassign'};
 
 class Helper {
+    orbiting = false;
+    touchTime = 0;
+    lastClickPoints = [];
+    pointerType = 'mouse';
+
     constructor(model, command, view3d, view2d) {
         this.model = model;
         this.command = command;
         this.view3d = view3d;
         this.view2d = view2d;
         this.currentCanvas = undefined;
-        this.orbiting = false;
-        this.touchTime = 0;
-        this.lastClickPoints = [];
-        this.pointerType = 'mouse';
         // Mouse coordinates, first and current
         this.firstX = this.firstY = this.currentX = this.currentY = undefined;
         this.pointers = new Map();
@@ -6496,10 +6605,8 @@ class Helper {
         if (this.currentCanvas === '2d') {
             if (across) this.command.command(`c2d ${this.id(a)} ${this.id(b)}`);
             else this.command.command(`by2d ${this.id(a)} ${this.id(b)}`);
-        } else {
-            if (across) this.command.command(`c3d ${this.id(a)} ${this.id(b)}`);
-            else this.command.command(`by3d ${this.id(a)} ${this.id(b)}`);
-        }
+        } else if (across) this.command.command(`c3d ${this.id(a)} ${this.id(b)}`);
+        else this.command.command(`by3d ${this.id(a)} ${this.id(b)}`);
         this.runQueuedNow();
     }
 
@@ -6806,13 +6913,25 @@ class Helper {
 
 
 
+function viewValue(item, hovered, selected, normal) {
+    if (item.hover) return hovered;
+    if (item.select) return selected;
+    return normal;
+}
+
+function viewColor(item, normal) {
+    if (item.select) return 'red';
+    if (item.hover) return 'blue';
+    return normal;
+}
+
 class View2d {
+    zoom = 1;
 
     constructor(model, canvas2d) {
         this.model = model;
         this.canvas2d = canvas2d;
         // User zoom and pan (canvas pixels), on top of the scale and center set by fit()
-        this.zoom = 1;
         this.panX = this.panY = 0;
         this.scale = 1;
         this.xOffset = this.yOffset = 0;
@@ -6887,8 +7006,8 @@ class View2d {
             const xc = p.xf;
             const yc = -p.yf;
             context2d.beginPath();
-            context2d.arc(xc, yc, p.hover ? hoverRadius : p.select ? 2 * radius : radius, 0, 2 * Math.PI);
-            context2d.fillStyle = p.select ? 'red' : p.hover ? 'blue' : this.model.labels ? 'skyblue' : 'black';
+            context2d.arc(xc, yc, viewValue(p, hoverRadius, 2 * radius, radius), 0, 2 * Math.PI);
+            context2d.fillStyle = viewColor(p, this.model.labels ? 'skyblue' : 'black');
             context2d.fill();
 
             // Label, always on the hovered point
@@ -6909,8 +7028,8 @@ class View2d {
 
             // Thin and black, unless selected or hovered
             Segment.stroke(context2d, s, xf1, yf1, xf2, yf2, {
-                color: s.select ? 'red' : s.hover ? 'blue' : 'black',
-                width: s.hover ? 6 : s.select ? 4 : undefined,
+                color: viewColor(s, 'black'),
+                width: viewValue(s, 6, 4, undefined),
                 unit: 1 / this.scale,
             });
             // Direction, index and angle only with the labels or on the hovered segment
@@ -6926,13 +7045,13 @@ class View2d {
             context2d.lineTo(arrowX1, arrowY1);
             context2d.lineTo(arrowX2, arrowY2);
             context2d.closePath();
-            context2d.fillStyle = s.select ? 'red' : s.hover ? 'blue' : 'skyblue';
+            context2d.fillStyle = viewColor(s, 'skyblue');
             context2d.fill();
 
             // Circle with color for selected, bigger for hovered
             context2d.beginPath();
             context2d.arc(xc, yc, s.hover ? 12 : 8, 0, 2 * Math.PI);
-            context2d.fillStyle = s.select ? 'red' : s.hover ? 'blue' : 'lightgreen';
+            context2d.fillStyle = viewColor(s, 'lightgreen');
             context2d.fill();
 
             // Label
@@ -6969,7 +7088,7 @@ class View2d {
                 cy += -p.yf;
             }
             context2d.closePath();
-            context2d.fillStyle = f.hover ? 'lightcyan' : f.select ? 'pink' : 'lightblue';
+            context2d.fillStyle = viewValue(f, 'lightcyan', 'pink', 'lightblue');
             context2d.fill();
             // Index and normal only with the labels or on the hovered face
             if (!this.model.labels && !f.hover) return;

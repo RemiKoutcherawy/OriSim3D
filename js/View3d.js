@@ -473,11 +473,11 @@ export class View3d {
 
 class Label {
     static size = 20;
+    n = 0;
 
     constructor(x, y) {
         this.x = x;
         this.y = y;
-        this.n = 0;
     }
 
     getX() {

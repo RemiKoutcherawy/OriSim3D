@@ -506,7 +506,7 @@ function take(cmd, prefix, n, label, apply) {
 function takeOne(cmd, prefixes, label, apply) {
     const start = cmd.iToken;
     const list = prefixes.map((prefix) => cmd.token(prefix));
-    if (list.some((o) => o === undefined)) {
+    if (list.includes(undefined)) {
         const got = cmd.tokenTodo.slice(start, cmd.iToken).join(' ');
         reportError(cmd, `${label} (got: ${got})`);
         return;

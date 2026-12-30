@@ -372,7 +372,7 @@ describe("Model", () => {
             assertEquals(model.faces.length, 4, 'Model should have 4 faces');
             assertEquals(model.points.length, 5, 'Model should have 5 points');
         });
-        it("splitBy2d", () => {
+        it("splitBy2d repeated or reversed edge is a no-op", () => {
             const model = new Model().init(200, 200);
             model.splitBy2d(model.points[1], model.points[2]);
             assertEquals(model.faces.length, 1, 'Model should have 1 faces');
@@ -468,7 +468,7 @@ describe("Model", () => {
             assertEquals(model.faces.length, 2, 'Model should have 2 faces');
             assertEquals(model.points.length, 4, 'Model should have 4 points');
         });
-        it("bisector3dPoints", () => {
+        it("bisector3d with crossing and parallel lines", () => {
             const model = new Model().init(200, 200);
             // From bottom to right (crossing lines) gives 2 triangles
             model.bisector3d(model.points[0], model.points[1], model.points[1], model.points[2]);

@@ -13,16 +13,17 @@ const SNAP_ANGLE = 45;
 const ASSIGN_COMMANDS = {M: 'mountain', V: 'valley', U: 'unassign'};
 
 export class Helper {
+    orbiting = false;
+    touchTime = 0;
+    lastClickPoints = [];
+    pointerType = 'mouse';
+
     constructor(model, command, view3d, view2d) {
         this.model = model;
         this.command = command;
         this.view3d = view3d;
         this.view2d = view2d;
         this.currentCanvas = undefined;
-        this.orbiting = false;
-        this.touchTime = 0;
-        this.lastClickPoints = [];
-        this.pointerType = 'mouse';
         // Mouse coordinates, first and current
         this.firstX = this.firstY = this.currentX = this.currentY = undefined;
         this.pointers = new Map();
@@ -587,10 +588,8 @@ export class Helper {
         if (this.currentCanvas === '2d') {
             if (across) this.command.command(`c2d ${this.id(a)} ${this.id(b)}`);
             else this.command.command(`by2d ${this.id(a)} ${this.id(b)}`);
-        } else {
-            if (across) this.command.command(`c3d ${this.id(a)} ${this.id(b)}`);
-            else this.command.command(`by3d ${this.id(a)} ${this.id(b)}`);
-        }
+        } else if (across) this.command.command(`c3d ${this.id(a)} ${this.id(b)}`);
+        else this.command.command(`by3d ${this.id(a)} ${this.id(b)}`);
         this.runQueuedNow();
     }
 
