@@ -6,6 +6,7 @@ import {ReadWrite} from './ReadWrite.js';
 import {Vector3} from './Vector3.js';
 import {Arrow} from './Arrow.js';
 import {Collapse} from './Collapse.js';
+import {FoldingSteps} from './FoldingSteps.js';
 
 export class Command {
     model; // Current model
@@ -279,7 +280,11 @@ export class Command {
     anim() {
         const changed = this.changed;
         this.changed = false;
-        return this.advance() || changed;
+        const isMoving = this.advance();
+        // Nothing moves, or only the time of a pause: get the next steps ready
+        const isStill = this.transition ? this.transition.path.frames.length === 2 : !isMoving && !this.busy;
+        if (isStill && !changed) this.computePath();
+        return isMoving || changed;
     }
     advance() {
         switch (this.model.state) {
@@ -416,26 +421,73 @@ export class Command {
         this.paths[this.cursor] = path;
     }
 
-    // Add the fold of the whole pattern after the current step, without playing it: the paper stays
-    // flat, play or the timeline fold it. When the pattern can't be folded, say why.
-    prepareCollapse(duration = 3000) {
-        const collapse = new Collapse(this.model);
-        if (collapse.error) {
-            reportError(this, `Pliage non généré : ${collapse.error}`);
+    // Add the folding of the whole pattern after the current step, without playing it: the paper stays flat,
+    // play or the timeline fold it, after a while to look at the pattern. Step by step, or all at once when
+    // no steps are found. When the pattern can't be folded, say why.
+    prepareCollapse({pause = 1000, step = 500, whole = 3000} = {}) {
+        const {error} = new Collapse(this.model);
+        if (error) {
+            reportError(this, `Pliage non généré : ${error}`);
             return false;
         }
-        const count = 32, frames = [];
-        for (let i = 0; i <= count; i++) {
-            collapse.moveTo(i / count);
-            frames.push({tn: i / count, coords: this.model.snapshotPositions()});
+        const flat = this.cursor;
+        const {steps} = new FoldingSteps(this.model);
+        this.prepareStep(`t ${pause}`, pause, null);
+        for (const changes of steps) {
+            const marked = (mark, name) => {
+                const segments = [...changes].filter(([, m]) => m === mark).map(([s]) => `s${this.model.indexOf(s)}`);
+                return segments.length ? ` ${name} ${segments.join(' ')}` : '';
+            };
+            const line = `t ${step} collapse${marked(-1, 'mountain')}${marked(1, 'valley')}`;
+            const collapse = new Collapse(this.model, changes);
+            // The next steps start from this one: without it, fold all at once
+            if (collapse.error) {
+                this.goTo(flat + 1);
+                break;
+            }
+            this.prepareStep(line, step, collapse);
         }
-        collapse.stack();
-        const start = this.iToken;
-        this.tokenTodo.push('t', String(duration), 'collapse');
-        this.iToken = this.tokenTodo.length;
-        this.record(start, this.iToken, {duration, frames});
-        this.goTo(this.cursor - 1);
+        if (this.cursor === flat + 1) this.prepareStep(`t ${whole} collapse`, whole, new Collapse(this.model));
+        this.goTo(flat);
         return true;
+    }
+
+    // Record a line as if it had been played, folding the paper with `collapse`. The way there takes longer to
+    // compute: it waits until the animation needs it or until there is nothing else to do, see computePath()
+    prepareStep(line, duration, collapse) {
+        const count = collapse ? 32 : 1;
+        const before = this.model.snapshotPositions();
+        // Its own copy: the paper of the model moves on
+        const copy = collapse && Model.deserialize(this.model.serialize());
+        const changes = collapse?.changes && new Map([...collapse.changes].map(([s, mark]) => [copy.segments[this.model.indexOf(s)], mark]));
+        let frames = collapse ? null : [{tn: 0, coords: before}, {tn: 1, coords: before}];
+        const path = {
+            duration,
+            get isReady() { return frames !== null; },
+            get frames() {
+                if (frames) return frames;
+                const motion = new Collapse(copy, changes);
+                frames = Array.from({length: count + 1}, (_, i) => {
+                    motion.moveTo(i / count);
+                    return {tn: i / count, coords: copy.snapshotPositions()};
+                });
+                return frames;
+            },
+        };
+        if (collapse) {
+            collapse.land();
+            collapse.stack();
+        }
+        const start = this.iToken;
+        this.tokenTodo.push(...this.tokenize(line));
+        this.iToken = this.tokenTodo.length;
+        this.record(start, this.iToken, path);
+    }
+
+    // Compute the next path which is not ready yet, one at a time
+    computePath() {
+        const path = this.paths.slice(this.cursor).find((p) => p?.isReady === false);
+        return Boolean(path?.frames);
     }
 
     // Execute one instruction from tokenTodo starting at idx on the model.
@@ -569,13 +621,23 @@ function rotate(cmd) {
     cmd.model.rotate(s, angle / 2, points);
 }
 
-// Fold all the creases marked mountain or valley at once. An overshooting interpolator is held at both ends.
+// Fold all the creases as they are marked, or only the ones given: collapse mountain s1 s2 valley s3
 function collapse(cmd) {
+    const changes = new Map();
+    for (const [name, mark] of [['mountain', -1], ['valley', 1]]) {
+        if (cmd.peek() !== name) continue;
+        cmd.next();
+        cmd.tokens('s').forEach((s) => changes.set(s, mark));
+    }
     if (!cmd.collapse) {
-        cmd.collapse = new Collapse(cmd.model);
+        cmd.collapse = new Collapse(cmd.model, changes.size ? changes : null);
         if (cmd.collapse.error) reportError(cmd, `collapse : ${cmd.collapse.error}`);
+        else cmd.collapse.moveTo(0);
+        // The time spent to compute the motion is not part of the animation
+        cmd.tStart = performance.now();
     }
     const {collapse} = cmd;
+    // An overshooting interpolator is held at both ends
     if (!collapse.error) collapse.moveTo(cmd.tni);
     if (cmd.tni !== 1) return;
     cmd.collapse = null;

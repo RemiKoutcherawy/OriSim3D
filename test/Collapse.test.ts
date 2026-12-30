@@ -1,5 +1,6 @@
 import {Collapse} from '../js/Collapse.js';
 import {Command} from '../js/Command.js';
+import {FoldingSteps} from '../js/FoldingSteps.js';
 import {Interpolator} from '../js/Interpolator.js';
 import {Model} from '../js/Model.js';
 import {Point} from '../js/Point.js';
@@ -103,20 +104,59 @@ describe('Collapse', () => {
         assertEquals(new Collapse(folded).error, 'le papier est déjà plié');
     });
 
-    it('opens a .cp flat, play folds it and undo unfolds it', () => {
-        const {command} = open(read('birdbase'));
-        const marks = command.model.segments.map((s) => s.assignment);
-        assertEquals(command.instructions.at(-1), 't 3000 collapse');
-        assertEquals(command.cursor, command.instructions.length - 1);
-        assertEquals(command.model.points.every((p) => p.z === 0 && p.x === p.xf), true);
-        command.play();
-        play(command);
-        assertEquals(command.cursor, command.instructions.length);
-        assertEquals(isFolded(command.model), true);
-        assertEquals(command.model.segments.map((s) => s.assignment), marks);
-        command.command('undo');
-        play(command);
-        assertEquals(command.model.points.every((p) => p.z === 0 && p.x === p.xf), true);
+    it('opens a .cp flat, play waits then folds it step by step, undo unfolds the last one', () => {
+        for (const name of ['birdbase', 'crane']) {
+            const {command} = open(read(name));
+            const {model, instructions} = command;
+            const marks = model.segments.map((s) => s.assignment);
+            const first = instructions.indexOf('t 1000');
+            const steps = instructions.slice(first + 1);
+            assertEquals(command.cursor, first);
+            assertEquals(steps.length > 3 && steps.every((line) => /^t 500 collapse (mountain|valley) s/.test(line)), true);
+            assertEquals(model.points.every((p) => p.z === 0 && Math.abs(p.x - p.xf) < 1e-9), true);
+            command.play();
+            play(command);
+            assertEquals(command.cursor, instructions.length);
+            assertEquals(isFolded(command.model), true);
+            assertEquals(command.model.segments.map((s) => s.assignment), marks);
+            // On the way the paper keeps its lengths, but for a few images where a small flap flips over at once
+            let measured = 0, stretched = 0;
+            for (const {frames} of command.paths.slice(first + 2) as {frames: {coords: Float64Array}[]}[]) {
+                for (const {coords} of frames) {
+                    command.model.restorePositions(coords);
+                    for (const s of command.model.segments) {
+                        const length = Segment.length2d(s);
+                        measured++;
+                        if (Math.abs(Segment.length3d(s) - length) > 0.03 * length + 0.5) stretched++;
+                    }
+                }
+            }
+            assertEquals(stretched <= (name === 'birdbase' ? 0 : 0.02 * measured), true);
+            command.command('undo');
+            play(command);
+            assertEquals(command.cursor, instructions.length - 1);
+            assertEquals(isFolded(command.model), false);
+        }
+    });
+
+    it('folds the same way when the steps are read back from a script', () => {
+        const opened = open(read('birdbase')).command;
+        const played = new Command(new Model());
+        played.command(opened.instructions.join('\n'));
+        play(played);
+        opened.play();
+        play(opened);
+        assertEquals(played.instructions, opened.instructions);
+        assertEquals(isFolded(played.model), true);
+        assertEquals(played.model.faces.map((f) => f.offset), opened.model.faces.map((f) => f.offset));
+    });
+
+    it('finds steps, simple folds for a paper folded in four', () => {
+        const model = ReadWrite.cpToModel(`${SHEET}3 200 0 200 400\n3 0 200 200 200\n2 200 200 400 200\n`);
+        const {steps} = new FoldingSteps(model);
+        assertEquals(steps.map((changes) => changes.size), [2, 2]);
+        // Nothing to fold: no steps
+        assertEquals(new FoldingSteps(ReadWrite.cpToModel(`${SHEET}4 0 0 400 400\n`)).steps.length, 0);
     });
 
     it('keeps the pattern flat, and says so, when it cannot be folded', () => {

@@ -35,12 +35,17 @@ la vue 2D.
 n’est pas un rectangle, ou si un pli s’arrête au milieu du papier, le patron est affiché tel quel, sans
 instructions, et un message le signale dans la console.
 
-Le patron s’ouvre à plat, et le bouton lecture le plie : la dernière instruction, `t 3000 collapse`,
-plie en une seule animation tous les plis marqués montagne ou vallée. Elle s’utilise aussi à la
-console, sur une feuille encore à plat. Le résultat est toujours plié à plat, car un `.cp` ne contient
-pas les angles. Le papier peut se traverser pendant le mouvement, et s’étirer sur un patron de plusieurs
-centaines de faces, dont le calcul est écourté. Si les plis ne se referment pas à
-plat, ou si le patron est trop complexe, la console en donne la raison et la feuille reste à plat.
+Le patron s’ouvre à plat, et le bouton lecture le plie : après une pause d’une seconde, `t 1000`, chaque
+étape dure une demi-seconde et part de la précédente. Une étape s’écrit
+`t 500 collapse mountain s1 s2 valley s3` : elle plie ces plis-là, tous ensemble, ou les retourne s’ils
+sont déjà pliés. L’ordre des étapes est plausible, ce n’est pas forcément celui d’un diagramme connu. Si
+aucune suite d’étapes n’est trouvée, `t 3000 collapse` plie tout le patron en une seule animation. Les deux
+formes s’utilisent aussi à la console, sur un papier à plat.
+
+Le résultat est toujours plié à plat, car un `.cp` ne contient pas les angles. Le papier peut se traverser
+pendant le mouvement, un petit rabat peut basculer d’un coup, et le papier s’étire sur un patron de
+plusieurs centaines de faces, dont le calcul est écourté. Si les plis ne se referment pas à plat, ou si le
+patron est trop complexe, la console en donne la raison et la feuille reste à plat.
 
 `path2d p0 10 20 30 40 p2` coupe une face le long d’une ligne brisée, de `p0` à `p2` en passant par les
 points (10, 20) et (30, 40) du patron, qui sont créés.
