@@ -6,6 +6,7 @@ import {ReadWrite} from './ReadWrite.js';
 import {Vector3} from './Vector3.js';
 import {Arrow} from './Arrow.js';
 import {Collapse} from './Collapse.js';
+import {CompoundFold, COMPOUND_FOLDS} from './CompoundFold.js';
 
 export class Command {
     model; // Current model
@@ -203,11 +204,16 @@ export class Command {
         const target = Math.max(this.first, Math.min(k, this.instructions.length));
         const path = animate && Math.abs(target - this.cursor) === 1 ? this.paths[Math.max(target, this.cursor)] : null;
         const forward = target > this.cursor;
+        const offsets = this.model.faces.map(({offset}) => offset);
         this.cursor = target;
         Object.assign(this.model, Model.deserialize(this.snapshots[target]));
         this.model.state = State.run;
         this.changed = true;
         if (path?.frames.every((frame) => frame.coords.length === this.model.points.length * 3)) {
+            // Going back, the layers stay apart until the end, see settle()
+            if (!forward && offsets.length === this.model.faces.length) {
+                this.model.faces.forEach((face, i) => { face.offset = offsets[i]; });
+            }
             this.transition = {path, forward, start: performance.now()};
             this.model.state = State.undo;
             this.runTransition();
@@ -569,11 +575,40 @@ function rotate(cmd) {
     cmd.model.rotate(s, angle / 2, points);
 }
 
-// Fold all the creases marked mountain or valley at once. An overshooting interpolator is held at both ends.
+// Fold all the creases marked mountain or valley at once.
 function collapse(cmd) {
+    playFold(cmd, 'collapse', () => new Collapse(cmd.model));
+}
+
+// Fold of several creases computed by CompoundFold: the paper must be flat, the points are the arguments
+function compound(name) {
+    return (cmd) => {
+        const at = cmd.iToken, points = cmd.tokens('p'), {usage, count} = COMPOUND_FOLDS[name];
+        if (points.length !== count) {
+            if (cmd.tni === 1) reportError(cmd, `${name} : ${count} points attendus (${usage}), ${points.length} reçus`);
+            return;
+        }
+        playFold(cmd, name, () => new CompoundFold(cmd.model, name, points), at);
+    };
+}
+
+// Compute the fold once, then play it. An overshooting interpolator is held at both ends.
+function playFold(cmd, name, create, at = 0) {
     if (!cmd.collapse) {
-        cmd.collapse = new Collapse(cmd.model);
-        if (cmd.collapse.error) reportError(cmd, `collapse : ${cmd.collapse.error}`);
+        // The time spent computing the way is not taken from the animation
+        const start = performance.now();
+        cmd.collapse = create();
+        cmd.collapseAt = at;
+        if (cmd.collapse.error) reportError(cmd, `${name} : ${cmd.collapse.error}`);
+        else {
+            cmd.collapse.travel();
+            // The paper has just been cut: the path starts with the new points
+            if (cmd.path) cmd.path.frames = [{tn: 0, coords: cmd.model.snapshotPositions()}];
+        }
+        cmd.tStart += performance.now() - start;
+    } else if (cmd.collapseAt !== at) {
+        if (cmd.tni === 1) reportError(cmd, `${name} : un seul pli composé par ligne`);
+        return;
     }
     const {collapse} = cmd;
     if (!collapse.error) collapse.moveTo(cmd.tni);
@@ -660,6 +695,7 @@ on('split splitSegment2d', splitSegment);
 
 on('r rotate', rotate);
 on('collapse', collapse);
+for (const name of Object.keys(COMPOUND_FOLDS)) on(name, compound(name));
 on('m move', move);
 on('mop moveOnPoint', (cmd) => {const pts = cmd.tokens('p');cmd.model.moveOnPoint(pts[0], pts);});
 on('mos moveOnSegment', (cmd) => cmd.model.moveOnSegment(cmd.token('s'), cmd.tokens('p')));
@@ -671,6 +707,9 @@ on('check', (cmd) => {
     cmd.model.points.forEach((p) => { p.select = false; });
     cmd.model.segments.forEach((s) => { s.select = false; });
     cmd.model.checkSegments();
+    const wrong = cmd.model.checkAssignments()
+        .map(({segment, angle}) => `s${cmd.model.indexOf(segment)}(${angle}) ${segment.assignment}`);
+    if (wrong.length) reportError(cmd, `check assignment ${wrong.join(' ')}`);
 });
 on('o offset', (cmd) => cmd.model.offset(Number.parseFloat(cmd.next()) / 10, cmd.tokens('f')));
 on('mountain mv', mark('M'));

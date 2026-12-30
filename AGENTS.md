@@ -56,7 +56,7 @@ open http://localhost:8000
 ### Command Layer
 (`js/Command.js` + `js/CommandArea.js`)
 - `Command.command(text)` tokenizes and interprets a whitespace-separated text script and applies it to a `Model`, driving animated transitions via `js/Interpolator.js` (linear / accelerate-decelerate easing).
-- Scripts are embedded in `index.html` as `<template>` tags (`#cocotte`, `#boat`, `#test`, etc.) and executed by `command.command(text)`; `CommandArea` is an optional on-screen console for typing commands live.
+- Scripts are embedded in `index.html` as `<template>` tags (`#cocotte`, `#plane`, `#test`), or fetched from `templates/*.txt` and `models/*.txt` by the menu, and executed by `command.command(text)`; `CommandArea` is an optional on-screen console for typing commands live.
 - History: `Command` records one entry per instruction in `instructions`, the model after it in `snapshots` (index 0 is the state before the first one), and, for an animated instruction, a few intermediate positions in `paths`. `cursor` is the current step: `undo`/`redo` and the timeline slider (`js/Timeline.js`) move it with `goTo()`, interpolating along the path. `run`/`pause` (the play/pause button, `playing`) resume or halt a queued script at the end of the current line; with nothing queued, `run` plays the steps after the cursor as animated redos until the end or a `pause` instruction. A new instruction replaces the steps after the cursor.
 
 ### Input Handling
@@ -73,8 +73,10 @@ open http://localhost:8000
 (`js/ReadWrite.js`)
 - Reads/writes models as either the native line-based command-script text format or FOLD-spec JSON (`vertices_coords`/`edges_vertices`/`faces_vertices`). `models/*.txt` are saved command scripts; `models/*.fold` is FOLD JSON.
 - A `.cp` is opened as a script: `ReadWrite.cpToInstructions` translates it, or returns null when it can't be drawn from edge to edge (crease stopping inside the sheet, sheet not rectangular); the model from `cpToModel` is then loaded without history.
-- `Face.offset` separates the layers of a flat pile, along the face normal. Folding sets it (`Model.stackFaces`, called by `Command.record`); the `offset` command only remains for compound folds and old scripts.
-- `collapse` folds every crease marked `M`/`V` at once (`js/Collapse.js`): final place of each face by reflections, layer order by constraint search, then a motion keeping the lengths (bars and hinges, L-BFGS), the points being pulled to their exact place at the end. It does not avoid collisions. Opening a `.cp` adds `t 3000 collapse` as the next step (`Command.prepareCollapse`), the paper staying flat until play.
+- `Face.offset` separates the layers of a flat pile, along the face normal. Folding sets it (`Model.stackFaces`, called by `Command.record`); the `offset` command only remains for compound folds and old scripts: positive sends the face forward (z > 0), whatever its normal (`Model.facing`), in hundredths (`o 10 f2` is one layer). Layers landing together at the same height, or in the wrong order, are put right by the mark of their crease (`Model.separateLayers`).
+- `check` selects the segments of a wrong length, and reports the creases folded against their mark (`Model.checkAssignments`): sign of the dihedral angle, or order of the layers at 180° where that sign means nothing.
+- `collapse` folds every crease marked `M`/`V` at once (`js/Collapse.js`): final place of each face by reflections, layer order by constraint search, then a motion keeping the lengths (bars and hinges, L-BFGS), the points being pulled to their exact place at the end. Where two lines cross, the mixed `M`/`V` one waits for the other to be closed (`collapseRanks`). As long as the faces can stay flat the positions are exact (`rigid`). The offsets are set as soon as a crease is closed. The whole way is computed first, then played at constant speed. It does not avoid collisions. Opening a `.cp` adds `t 3000 collapse` as the next step (`Command.prepareCollapse`), the paper staying flat until play.
+- `reverseInside`, `reverseOutside`, `crimpFold`, `squashFold`, `swivelFold`, `petalFold`, `rabbitEar` (`js/CompoundFold.js`) fold several creases at once on a paper already folded flat. Each one cuts the paper and gives the reflection of each piece in the plane of the folded paper; layers, marks and motion then come from `Collapse`, which `CompoundFold` extends. The paper that does not fold is held still, except in the reverse and crimp folds, whose layers have to open. On error the model is left untouched. One per line. `templates/compound-folds.txt` shows them all.
 - Crease type lives on `Segment.assignment` (`M`/`V`/`B`), set by folding (`Command.markFolds`), by commands `mountain`/`valley` or by FOLD `edges_assignment`. The borders are `B` from `define` on. `Segment.stroke` draws the matching line in both views.
 
 ---
@@ -87,6 +89,6 @@ Throughout the model, 2D crease-pattern coordinates are always named `xf,yf` and
 
 ## Development Tips
 
-- Demo models are embedded in `index.html` as `<template>` tags (`#cocotte`, `#boat`, `#test`, …) executed with `command.command(text)`; `CommandArea` is an on-screen console for typing commands live.
+- Demo models are embedded in `index.html` as `<template>` tags (`#cocotte`, `#plane`, `#test`) executed with `command.command(text)`; `CommandArea` is an on-screen console for typing commands live.
 - Code style: plain ES2015+ classes, no semicolon-free style, JSDoc-style comments sparsely used; keep new code framework-free and dependency-free. Comments in code and docs are partly in French — match the surrounding file.
 - No linter/formatter config is committed; `deno fmt`/`deno lint` are available but not enforced — avoid mass-reformatting existing files.

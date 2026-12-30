@@ -176,6 +176,9 @@ export class Segment {
 
     // Closest points between line [A, B] and line [C, D] return {p, q}
     static closestSegment(A, B, C, D) {
+        // A common end is the answer: computed again below, p and q would differ by a rounding error
+        const common = [A, B].find((p) => [C, D].some((q) => p.x === q.x && p.y === q.y && p.z === q.z));
+        if (common) return {p: common, q: common};
         // On AB segment we have: P(s)=A+s*(B-A)
         // On CD segment we have: Q(t)=C.p1+t*(D-C)
         // Vector PQ perpendicular to both lines: PQ(s,t).AB=0 PQ(s,t).CD=0

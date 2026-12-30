@@ -491,16 +491,26 @@ export class Model {
 
     // Split faces by a plane between two lines [ab] [cd]
     bisector3d(a, b, c, d) {
-        const {p, q} = Segment.closestSegment(a, b, c, d);
-        // The closest line is just one point
-        if (p.x === q.x && p.y === q.y && p.z === q.z) {
-            // Choose points a and c far from center p (which could be a or c)
-            const farther = (u, v) => Vector3.length3d(Vector3.sub(u, p)) > Vector3.length3d(Vector3.sub(v, p)) ? u : v;
-            this.bisector3dPoints(farther(a, b), p, farther(c, d));
-        } else {
-            // Lines do not cross, parallel, there is a plane across the closest segment
-            this.splitAllFacesByPlane3d(Plane.across(p, q));
+        const u = Vector3.normalize(Vector3.sub(b, a)), v = Vector3.normalize(Vector3.sub(d, c));
+        // Choose points far from the center (which could be one of the ends)
+        const farther = (m, n, p) => Vector3.distance(m, p) > Vector3.distance(n, p) ? m : n;
+        const sin = Vector3.length3d(Vector3.cross(u, v));
+        // Parallel: only the directions tell, lines that cross can have their ends anywhere.
+        // The threshold is on the angle, in radians
+        if (sin < 1e-6) {
+            const {p, q} = Segment.closestSegment(a, b, c, d);
+            // On the same line with a common end: the plane is orthogonal to the line
+            if (p === q) this.bisector3dPoints(farther(a, b, p), p, farther(c, d, p));
+            else this.splitAllFacesByPlane3d(Plane.across(p, q));
+            return;
         }
+        // Where the lines cross, beyond the segments if need be: closest point of each one, then the middle
+        const w = Vector3.sub(a, c), cos = Vector3.dot(u, v), uw = Vector3.dot(u, w), vw = Vector3.dot(v, w);
+        const p = Vector3.add(a, Vector3.scale(u, (cos * vw - uw) / sin ** 2));
+        const q = Vector3.add(c, Vector3.scale(v, (vw - cos * uw) / sin ** 2));
+        const center = Vector3.scale(Vector3.add(p, q), 0.5);
+        const [e, f] = [farther(a, b, center), farther(c, d, center)].map((end) => Vector3.normalize(Vector3.sub(end, center)));
+        this.splitAllFacesByPlane3d(new Plane(center, Vector3.sub(f, e)));
     }
 
     // Split faces by a line between two lines [ab] [cd]
@@ -581,12 +591,13 @@ export class Model {
     adjust(point) {
         // Take all segments containing point p
         const segments = this.searchSegmentsOnePoint(point);
-        let max = Infinity;
+        let max = Infinity, total = Infinity;
         // Iterate while the length difference between 2d and 3d is > 1e-3
-        // and still decreasing: an over-constrained point plateaus above 1e-3
+        // and the sum of the squares still decreasing: an over-constrained point plateaus above 1e-3.
+        // The largest difference alone can go up on the way, stopping there would leave the point off its place
         for (let i = 0; i < 200; i++) {
-            const prev = max;
-            max = 0;
+            const prev = total;
+            max = total = 0;
             // Pm is the medium point
             const pm = new Vector3(0, 0, 0);
             for (const s of segments) {
@@ -595,6 +606,7 @@ export class Model {
                 const lg2d = Segment.length2d(s); // Should not change
                 const d = Math.abs(lg2d - lg3d);
                 if (d > max) max = d;
+                total += d * d;
                 // Move B = A + AB * r with r = l2d / l3d
                 // AB * r is based on length 3d to match length 2d
                 const r = lg2d / lg3d;
@@ -612,7 +624,7 @@ export class Model {
                 point.y = pm.y / segments.length;
                 point.z = pm.z / segments.length;
             }
-            if (max <= 0.001 || max >= prev - 1e-6) break;
+            if (max <= 0.001 || total >= prev * (1 - 1e-9)) break;
         }
         return max;
     }
@@ -641,6 +653,27 @@ export class Model {
                 s.select = true;
             }
         }
+    }
+
+    // Selects and returns the creases folded the other way than their mark. A crease lying flat is only
+    // waiting to be folded. The sign of the angle means nothing at 180°: there the layers give the side.
+    checkAssignments() {
+        const wrong = [];
+        for (const segment of this.segments) {
+            if (segment.assignment !== 'M' && segment.assignment !== 'V') continue;
+            const faces = Model.incidentFaces(this, segment);
+            if (faces.length !== 2) continue;
+            let angle = Model.signedDihedralAngle(faces[0], faces[1], segment.p1, segment.p2);
+            if (Math.abs(angle) === 180) {
+                // The normals are opposite: the fronts face each other when the sum is negative
+                const gap = faces[0].offset + faces[1].offset;
+                angle = Math.abs(gap) < 1e-6 ? 0 : -180 * Math.sign(gap);
+            }
+            if (Math.abs(angle) <= 1 || (angle > 0) === (segment.assignment === 'V')) continue;
+            segment.select = true;
+            wrong.push({segment, angle});
+        }
+        return wrong;
     }
 
     // Search all segments containing Point a
@@ -781,12 +814,19 @@ export class Model {
         });
     }
 
-    // Offset faces by dz
+    // 1 when the front of the face looks forward (z > 0), -1 when it looks backward. Turning the view
+    // with the mouse does not count: it is not recorded, a script would not play the same way again.
+    static facing(face) {
+        return Model.normal(face)[2] < -1e-6 ? -1 : 1;
+    }
+
+    // Offset faces by dz/10, forward when positive, backward when negative.
+    // Face.offset itself follows the normal of the face.
     offset(dz, faces) {
         if (dz === 0 || faces.length === 0) {
             this.faces.forEach((face) => { face.offset = 0; });
         } else {
-            faces.forEach((face) => { face.offset += dz / 10; });
+            faces.forEach((face) => { face.offset += Model.facing(face) * dz / 10; });
         }
     }
 
@@ -917,8 +957,9 @@ export class Model {
                 const n = Model.normal(face);
                 return n[0] * nx + n[1] * ny + n[2] * nz;
             };
+            // Nearly flat, a length wrong by 0.004 is enough to leave a point one unit too high
             const pile = [...remaining].filter((face) => Math.abs(up(face)) > 0.999
-                && face.points.every((p) => Math.abs(height(p.x, p.y, p.z)) < 1));
+                && face.points.every((p) => Math.abs(height(p.x, p.y, p.z)) < 3));
             const above = [], still = [], below = [];
             for (const face of pile) {
                 remaining.delete(face);
@@ -930,11 +971,32 @@ export class Model {
                 const side = Math.sign(up(face));
                 (from > 1 ? above : from < -1 ? below : still).push({face, side, level: face.offset * side});
             }
+            this.separateLayers(above, step);
+            this.separateLayers(below, step);
             const levels = (layers) => layers.map((layer) => layer.level);
             const base = still.length ? levels(still) : [0];
             const shift = (layers, by) => layers.forEach(({face, side, level}) => { face.offset = (level + by) * side; });
             shift(above, Math.max(...base) + step - Math.min(...levels(above)));
             shift(below, Math.min(...base) - step - Math.max(...levels(below)));
+        }
+    }
+
+    // Layers moving together can land at the same height, or in the wrong order when their offsets date from
+    // before the fold, on both sides of a closed crease: its mark tells which one is on top.
+    // In a valley, the face turned over covers the other one.
+    separateLayers(layers, step) {
+        for (let pass = 0, moved = true; moved && pass < layers.length; pass++) {
+            moved = false;
+            for (const segment of this.segments) {
+                if (segment.assignment !== 'M' && segment.assignment !== 'V') continue;
+                const [a, b] = Model.incidentFaces(this, segment).map((face) => layers.find((layer) => layer.face === face));
+                if (!a || !b || a.side === b.side) continue;
+                const [turned, upright] = a.side < 0 ? [a, b] : [b, a];
+                const [over, under] = segment.assignment === 'V' ? [turned, upright] : [upright, turned];
+                if (over.level - under.level > 1e-6) continue;
+                over.level = under.level + step;
+                moved = true;
+            }
         }
     }
 

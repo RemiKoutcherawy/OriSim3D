@@ -1,0 +1,74 @@
+// Compound folds, one after the other: play goes on to the next one
+// Inside reverse fold: line p4 p7, tip p1
+d 200 200
+t 100 tx -30
+by2d p1 p3
+t 500 r s4 -180 p2
+split s4 0.5
+p3d s0 p4
+b3d s7 s5
+t 1500 reverseInside p4 p7 p1
+check
+pause
+// Outside reverse fold: line p4 p5, tip p1
+d 200 200
+t 100 tx -30
+by2d p1 p3
+t 500 r s4 -180 p2
+split s4 0.5
+split s3 0.4
+t 1500 reverseOutside p4 p5 p1
+t 500 fit
+check
+pause
+// Crimp fold: first line p4 p7, second line p9 p10, tip p1
+d 200 200
+t 100 tx -30
+by2d p1 p3
+t 500 r s4 -180 p2
+split s4 0.5
+p3d s0 p4
+b3d s7 s5
+split s5 0.3
+split s10 0.3
+t 1500 crimpFold p4 p7 p9 p10 p1
+check
+pause
+// Squash fold: apex p6, hinge p8, tip p5
+d 200 200
+t 100 tx -30
+c2d p1 p2
+c2d p0 p1
+t 500 r s6 180 p3 p7 p2
+t 1500 squashFold p6 p8 p5
+check
+pause
+// Swivel fold: a squash landing on p1 instead of the hinge
+d 200 200
+t 100 tx -30
+c2d p1 p2
+c2d p0 p1
+t 500 r s6 180 p3 p7 p2
+t 1500 swivelFold p6 p8 p5 p1
+check
+pause
+// Rabbit ear: base p1 p3, corner p2 lying towards p3
+d 200 200
+t 100 tx -30
+by2d p1 p3
+t 1500 rabbitEar p1 p3 p2
+check
+pause
+// Petal folds: triangle, two inside reverse folds for the square base, two petal folds for the bird base
+d 200 200
+c2d p0 p1
+c2d p1 p2
+by2d p1 p3
+t 500 r s12 -180 p2 p5 p7
+t 1500 reverseInside p6 p4 p1
+t 1500 reverseInside p6 p8 p3
+t 1500 petalFold p0 p6
+t 1000 ty 180
+t 1500 petalFold p2 p6
+t 500 fit
+check

@@ -642,6 +642,60 @@ describe('Command', () => {
         assertEquals(model.textures, !before.textures);
     });
 
+    it('layers landing together on both sides of a closed crease are separated', () => {
+        const command = new Command(new Model().init(200, 200));
+        const { model } = command;
+        const original = performance.now.bind(performance);
+        let now = 0;
+        performance.now = () => now;
+        try {
+            for (const line of ['d 200 200', 'by2d p1 p3', 't 200 r s4 -180 p2', 'split s4 0.5', 'p3d s0 p4', 'b3d s7 s5',
+                't 500 r s7 -180 p8 a p1', 't 500 r s7 180 p8 a p1']) {
+                command.command(line);
+                while (command.busy) {
+                    now += 16;
+                    command.anim();
+                }
+            }
+        } finally {
+            performance.now = original;
+        }
+        const s13 = model.segments[13];
+        assertEquals([s13.assignment, Math.abs(model.foldAngle(s13))], ['V', 180]);
+        // A valley: the fronts face each other, see Model.checkAssignments()
+        const [f, g] = Model.incidentFaces(model, s13);
+        assertEquals(Math.round((f.offset + g.offset) * 10) / 10, -0.1);
+    });
+
+    it('check reports the creases folded against their mark', () => {
+        const check = (script: string) => {
+            const lines: string[] = [];
+            const command = new Command(new Model().init(200, 200));
+            command.command(script);
+            while (command.anim()) { /* wait */ }
+            command.commandArea = { addLine: (line: string) => lines.push(line) };
+            command.command('check');
+            while (command.anim()) { /* wait */ }
+            return { reports: lines.filter((line) => line.startsWith('// check')), segments: command.model.segments };
+        };
+        const crease = 'd 200 200\nby2d p0 p2\n';
+        // Flat, a mark contradicts nothing
+        assertEquals(check(`${crease}mountain s4`).reports, []);
+        assertEquals(check(`${crease}r s4 90 p1`).reports, []);
+        assertEquals(check(`${crease}r s4 -90 p1`).reports, []);
+        // Closed, the layers tell the side
+        assertEquals(check(`${crease}r s4 180 p1`).reports, []);
+        assertEquals(check(`${crease}r s4 -180 p1`).reports, []);
+        for (const angle of [90, -90, 180, -180]) {
+            const { segments: [, , , , s4] } = check(`${crease}r s4 ${angle} p1`);
+            const [mark, wrong] = s4.assignment === 'V' ? ['mountain', 'M'] : ['valley', 'V'];
+            const { reports, segments } = check(`${crease}r s4 ${angle} p1\n${mark} s4`);
+            const folded = wrong === 'M' ? Math.abs(angle) : -Math.abs(angle);
+            assertEquals(reports, [`// check assignment s4(${folded}) ${wrong}`]);
+            assertEquals(segments[4].select, true);
+        }
+    });
+
     it('selectPoints selectSegments selectFaces', () => {
         cde.command('d 200 200').anim();
         cde.command('c3d P0 P2').anim();

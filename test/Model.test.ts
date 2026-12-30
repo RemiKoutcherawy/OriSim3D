@@ -1,11 +1,12 @@
 import {Model} from '../js/Model.js';
+import {Command} from '../js/Command.js';
 import {Plane} from '../js/Plane.js';
 import {Point} from '../js/Point.js';
 import {Segment} from '../js/Segment.js';
 import {Face} from '../js/Face.js';
 import {Vector3} from '../js/Vector3.js';
 import { describe, it } from "node:test";
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
 
 describe("Model", () => {
     it("init", () => {
@@ -485,6 +486,81 @@ describe("Model", () => {
             assertEquals(model.points.length, 7, 'Model should have 7 points');
         });
     });
+    it("bisector3d on two segments with a common end, at any coordinates", () => {
+        // Rounding errors used to make the segments look parallel: nothing was cut
+        const command = new Command(new Model().init(200, 200)), { model } = command;
+        const original = performance.now.bind(performance);
+        let now = 0;
+        performance.now = () => now;
+        try {
+            for (const line of ["d 200 200", "by2d p0 p2 by2d p1 p3", "c2d p0 p1 c2d p1 p2",
+                "t 200 r s11 -180 p1 r s15 -180 p3 a p5 p2 p7", "t 200 r s6 -90 p7 r s7 -90 p5 a p2", "t 200 fit", "tz 45 z 0.71"]) {
+                command.command(line);
+                while (command.busy) {
+                    now += 16;
+                    command.anim();
+                }
+            }
+        } finally {
+            performance.now = original;
+        }
+        const s6 = model.segments[6], s1 = model.segments[1];
+        const { p, q } = Segment.closestSegment(s6.p1, s6.p2, s1.p1, s1.p2);
+        assertEquals([p, q], [model.points[1], model.points[1]]);
+        model.bisector3d(s6.p1, s6.p2, s1.p1, s1.p2);
+        assertEquals(model.points.length, 11);
+    });
+    it("the layers landing together follow the marks set by the fold, whatever its direction", () => {
+        // The frame rate must not matter: 60 images per second used to leave p2 above the sheet
+        for (const [angle, frame] of [[180, 16], [-180, 16], [180, 16.67], [180, 6.94], [180, 33.3]]) {
+            const command = new Command(new Model().init(200, 200)), { model } = command;
+            const original = performance.now.bind(performance);
+            let now = 0;
+            performance.now = () => now;
+            try {
+                for (const line of ["d 200 200", "by2d p0 p2 by2d p1 p3", "c2d p0 p1 c2d p1 p2",
+                    "t 200 r s11 -180 p1 r s15 -180 p3 a p5 p2 p7", "t 200 r s6 -90 p7 r s7 -90 p5 a p2", "t 200 fit",
+                    "b3d s6 s1", "b3d s6 s10", "by3d p9 p11", `t 2000 r s31 ${angle} p2 a p5 p7`]) {
+                    command.command(line);
+                    while (command.busy) {
+                        now += frame;
+                        command.anim();
+                    }
+                    assertEquals(model.checkAssignments().map(({ segment }) => model.indexOf(segment)), [], `${line} (${angle}, ${frame} ms)`);
+                    if (line.includes(" r ")) assert(model.points.every((p) => Math.abs(p.z) < 0.01) || line.includes("s11"), `${line} flat (${frame} ms)`);
+                }
+            } finally {
+                performance.now = original;
+            }
+        }
+    });
+    it("bisector3d compares directions: lines crossing inside or beyond the segments, or parallel", () => {
+        const cut = (ends: number[][], turn = 0) => {
+            const model = new Model().init(200, 200);
+            const points = ends.map(([x, y]) => new Point(x, y, x, y, 0));
+            // Any position in space: the segments turn with the sheet
+            model.points.push(...points);
+            for (const axis of ['x', 'y', 'z']) model.turn(axis, turn);
+            model.points.length = 4;
+            const [a, b, c, d] = points;
+            model.bisector3d(a, b, c, d);
+            assertEquals(model.faces.length, 2);
+            const crease = model.segments.at(-1)!;
+            return [crease.p1, crease.p2].map((p) => [Math.round(p.xf) || 0, Math.round(p.yf) || 0]).sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+        };
+        for (const turn of [0, 17, 45]) {
+            // Crossing beyond the segments, at the center of the sheet
+            assertEquals(cut([[50, 0], [150, 0], [0, 80], [0, 150]], turn), [[-200, -200], [200, 200]]);
+            // Crossing inside both segments
+            assertEquals(cut([[-50, 0], [150, 0], [0, -50], [0, 150]], turn), [[-200, -200], [200, 200]]);
+            // Common end
+            assertEquals(cut([[-200, -200], [200, -200], [-200, 200], [-200, -200]], turn), [[-200, -200], [200, 200]]);
+            // Parallel
+            assertEquals(cut([[-100, 50], [100, 50], [-100, -150], [100, -150]], turn), [[-200, -50], [200, -50]]);
+            // On the same line, common end
+            assertEquals(cut([[-100, 0], [50, 0], [50, 0], [150, 0]], turn), [[50, -200], [50, 200]]);
+        }
+    });
     it("rotate", () => {
         const model = new Model().init(200, 200);
         // Rotate around diagonal [1][3], by 90°, point [2]
@@ -622,6 +698,14 @@ describe("Model", () => {
         model.offset(42, [model.faces[0]]);
         assertEquals(model.faces[0].offset, 4.2, 'Got:' + model.faces[0].offset);
         assertEquals(model.faces[1].offset, 0, 'Got:' + model.faces[1].offset);
+        // The other face turned over: the same sign still sends both the same way
+        model.offset(0, []);
+        model.faces[1].points.reverse();
+        model.offset(42, model.faces);
+        assertEquals(model.faces.map((f) => f.offset), [4.2, -4.2]);
+        assertEquals(model.faces.map((f) => Math.round(Model.layerDepth(f) * 10) / 10), [4.2, 4.2]);
+        model.offset(-42, model.faces);
+        assertEquals(model.faces.map((f) => f.offset), [0, 0]);
         model.offset(42, []);
         assertEquals(model.faces[0].offset, 0, 'Got:' + model.faces[0].offset);
     });

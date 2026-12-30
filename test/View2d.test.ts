@@ -49,6 +49,21 @@ describe("View2d", () => {
         model.labels = true;
     });
 
+    it("labels only what is hovered when labels are off", () => {
+        model.labels = false;
+        const texts = (hovered: { hover: boolean }) => {
+            calls.length = 0;
+            hovered.hover = true;
+            view2d.drawModel();
+            hovered.hover = false;
+            return calls.filter((c) => c.method === "fillText").map((c) => c.args[0]);
+        };
+        assertEquals(texts(model.points[2]), ["2"]);
+        assertEquals(texts(model.segments[1]), ["1"]);
+        assertEquals(texts(model.faces[1]), ["1", "+"]);
+        model.labels = true;
+    });
+
     it("zoomAt() keeps the drawing under the pointer in place, resetZoom() restores the fit", () => {
         view2d.fit();
         const { scale, xOffset, yOffset } = view2d;

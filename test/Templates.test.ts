@@ -23,7 +23,7 @@ function runLine(command: Command, line: string) {
 // Paper does not stretch: a wrong point index in a template shows up as a segment
 // whose folded length differs from its length on the flat sheet.
 describe('Templates', () => {
-    for (const name of ['squash-fold', 'rabbit-ear-fold', 'reverse-fold', 'triangle-base']) {
+    for (const name of ['squash-fold', 'rabbit-ear-fold', 'reverse-fold', 'triangle-base', 'square-base']) {
         it(`${name} folds without stretching the paper`, () => {
             const command = new Command(new Model().init(200, 200));
             const stretched: string[] = [];

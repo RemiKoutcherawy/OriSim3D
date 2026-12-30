@@ -8,7 +8,7 @@ import {Face} from './Face.js';
 const COLLAPSE_AREA = 2;
 const COLLAPSE_LENGTH = 1;
 // Give up beyond: a layer order can take forever to find (the problem is NP-complete)
-const COLLAPSE_TIMEOUT = 3000;
+export const COLLAPSE_TIMEOUT = 3000;
 // Time to compute the motion: beyond, the paper goes straight to its final place
 const COLLAPSE_MOTION_TIMEOUT = 3000;
 // The motion is computed on KEYS positions, the creases are done folding at PULL: from there the
@@ -20,18 +20,25 @@ const COLLAPSE_PULL = 0.8;
 const COLLAPSE_LANDING = 0.5;
 const COLLAPSE_STEP = 20;
 const COLLAPSE_ITERATIONS = 250;
+// Two positions farther apart than COLLAPSE_SPACING get others in between, halving COLLAPSE_HALVINGS times at most
+const COLLAPSE_SPACING = 20;
+const COLLAPSE_HALVINGS = 5;
+// Faces stay rigid while the points they share agree this well, less than the offset between two layers
+const COLLAPSE_RIGID = 0.01;
+// A crease this close to its target, in radians, is closed
+const COLLAPSE_CLOSED = 0.01;
 
-class CollapseError extends Error {}
+export class CollapseError extends Error {}
 
 // Placements on the plane are [a, b, c, d, e, f]: x' = ax + by + c, y' = dx + ey + f
-const COLLAPSE_IDENTITY = [1, 0, 0, 0, 1, 0];
+export const COLLAPSE_IDENTITY = [1, 0, 0, 0, 1, 0];
 
-function collapsePlace(m, p) {
+export function collapsePlace(m, p) {
     return {xf: m[0] * p.xf + m[1] * p.yf + m[2], yf: m[3] * p.xf + m[4] * p.yf + m[5]};
 }
 
 // The placement m after the reflection across the line ab
-function collapseReflect(m, a, b) {
+export function collapseReflect(m, a, b) {
     const dx = b.xf - a.xf, dy = b.yf - a.yf, l2 = dx * dx + dy * dy;
     const c = (dx * dx - dy * dy) / l2, s = 2 * dx * dy / l2;
     const x = a.xf - c * a.xf - s * a.yf, y = a.yf - s * a.xf + c * a.yf;
@@ -39,13 +46,26 @@ function collapseReflect(m, a, b) {
         m[3] * c + m[4] * s, m[3] * s - m[4] * c, m[3] * x + m[4] * y + m[5]];
 }
 
+// The placement in 3d m, a 3 x 4 matrix by rows, after a turn of the pattern around ab: the left side goes up
+function collapseTurn(m, a, b, angle) {
+    const length = Math.hypot(b.xf - a.xf, b.yf - a.yf);
+    const x = (b.xf - a.xf) / length, y = (b.yf - a.yf) / length, c = Math.cos(angle), s = Math.sin(angle), d = 1 - c;
+    const turn = [c + d * x * x, d * x * y, s * y, d * x * y, c + d * y * y, -s * x, -s * y, s * x, c];
+    const shift = [a.xf - turn[0] * a.xf - turn[1] * a.yf, a.yf - turn[3] * a.xf - turn[4] * a.yf, -turn[6] * a.xf - turn[7] * a.yf];
+    return [0, 4, 8].flatMap((i) => {
+        const [u, v, w, t] = m.slice(i, i + 4);
+        return [...[0, 1, 2].map((j) => u * turn[j] + v * turn[3 + j] + w * turn[6 + j]),
+            u * shift[0] + v * shift[1] + w * shift[2] + t];
+    });
+}
+
 // 1 when the front is up, -1 when the face is turned over
-function collapseSide(m) {
+export function collapseSide(m) {
     return Math.sign(m[0] * m[4] - m[1] * m[3]);
 }
 
 // Distance from p to the line ab, positive on the left
-function collapseDistance(a, b, p) {
+export function collapseDistance(a, b, p) {
     return Segment.CCWFlat(a, b, p) / Math.hypot(b.xf - a.xf, b.yf - a.yf);
 }
 
@@ -89,9 +109,63 @@ const COLLAPSE_RULES = {
     folds: ([a, b, c, d]) => (a === b && c === d) || (a === c && b === d),
 };
 
+// Rank of each crease in the folding. Where two straight lines cross, the paper is locked until the line
+// folded on one side only is closed, then the line half mountain, half valley folds through both layers.
+// Creases meeting in any other way fold together. All ranks are 0 when the crossings contradict each other.
+function collapseRanks(creases, borders) {
+    const around = new Map();
+    creases.forEach(({ia, ib, angle}, c) => {
+        if (!angle) return;
+        for (const [p, q] of [[ia, ib], [ib, ia]]) {
+            if (borders.has(p)) continue;
+            if (!around.has(p)) around.set(p, []);
+            around.get(p).push({c, angle, isFrom: p === ia, q});
+        }
+    });
+    const parents = creases.map((_, c) => c);
+    const root = (c) => {
+        while (parents[c] !== c) c = parents[c];
+        return c;
+    };
+    const join = (ends) => ends.forEach(({c}) => { parents[root(c)] = root(ends[0].c); });
+    const direction = ({c, isFrom}) => {
+        const {a, b} = creases[c], sign = isFrom ? 1 : -1, length = Math.hypot(b.xf - a.xf, b.yf - a.yf);
+        return [sign * (b.xf - a.xf) / length, sign * (b.yf - a.yf) / length];
+    };
+    const isStraight = (e, f) => {
+        const [ex, ey] = direction(e), [fx, fy] = direction(f);
+        return ex * fx + ey * fy < -0.9999;
+    };
+    const waits = [];
+    for (const ends of around.values()) {
+        const facing = ends.length === 4 ? ends.slice(1).find((e) => isStraight(ends[0], e)) : null;
+        const line = [ends[0], facing], other = ends.filter((e) => !line.includes(e));
+        const isMixed = ([e, f]) => e.angle !== f.angle;
+        if (!facing || !isStraight(...other) || isMixed(line) === isMixed(other)) {
+            join(ends);
+            continue;
+        }
+        join(line);
+        join(other);
+        waits.push(isMixed(line) ? [other[0].c, line[0].c] : [line[0].c, other[0].c]);
+    }
+    const ranks = creases.map(() => 0);
+    for (let pass = 0, changed = true; changed; pass++) {
+        if (pass > waits.length) return creases.map(() => 0);
+        changed = false;
+        for (const [first, then] of waits) {
+            if (ranks[root(then)] > ranks[root(first)]) continue;
+            ranks[root(then)] = ranks[root(first)] + 1;
+            changed = true;
+        }
+    }
+    return creases.map((_, c) => ranks[root(c)]);
+}
+
 // Order of the layers: a value 1 or -1 for each pair of faces lying on each other
 class LayerOrder {
-    constructor(places, creases, polygons, deadline) {
+    // `known` lists faces already in order, [above, below]; `prefer(i, j)` is tried first where there is a choice
+    constructor(places, creases, polygons, deadline, known = [], prefer = () => 1) {
         this.places = places;
         this.count = polygons.length;
         this.deadline = deadline;
@@ -120,7 +194,7 @@ class LayerOrder {
         }
         this.uses = Array.from(this.values, () => []);
         this.constraints.forEach((c) => new Set(c.pairs.map(({id}) => id)).forEach((id) => this.uses[id].push(c)));
-        this.solve(creases);
+        this.solve(creases, known, prefer);
     }
 
     checkTime() {
@@ -203,32 +277,37 @@ class LayerOrder {
         return true;
     }
 
-    solve(creases) {
+    solve(creases, known, prefer) {
         const impossible = () => { throw new CollapseError('aucun empilement des couches ne respecte les montagnes et vallées'); };
-        for (const {f, g, angle} of creases) {
-            const pair = angle && this.pair(g, f);
+        for (const {f, g, angle, isFree} of creases) {
+            const pair = angle && !isFree && this.pair(g, f);
             // A valley brings g on the front of f
             if (pair && !this.set(pair.id, Math.sign(angle) * collapseSide(this.places[f]) * pair.sign, [])) impossible();
         }
+        for (const [i, j] of known) {
+            const pair = this.pair(i, j);
+            if (pair && !this.set(pair.id, pair.sign, [])) impossible();
+        }
+        const firsts = [...this.ids.keys()].map((key) => prefer(Math.floor(key / this.count), key % this.count));
         // Try one way, then the other, then go back on the previous choice
         const choices = [];
-        let id = 0, value = 1;
-        while ((id = value === 1 ? this.values.indexOf(0, id) : id) !== -1) {
+        let id = 0, isSecond = false;
+        while ((id = isSecond ? id : this.values.indexOf(0, id)) !== -1) {
             this.checkTime();
             const trail = [];
-            if (this.set(id, value, trail)) {
-                choices.push({id, value, trail});
-                value = 1;
+            if (this.set(id, isSecond ? -firsts[id] : firsts[id], trail)) {
+                choices.push({id, isSecond, trail});
+                isSecond = false;
                 continue;
             }
             trail.forEach((i) => { this.values[i] = 0; });
-            while (value === -1) {
+            while (isSecond) {
                 const last = choices.pop();
                 if (!last) impossible();
                 last.trail.forEach((i) => { this.values[i] = 0; });
-                ({id, value} = last);
+                ({id, isSecond} = last);
             }
-            value = -1;
+            isSecond = true;
         }
     }
 
@@ -256,14 +335,15 @@ class PaperMesh {
         this.size = points.length * 3;
         this.edges = [];
         const edges = new Map();
-        const angles = new Map(creases.map(({ia, ib, angle}) => [`${Math.min(ia, ib)} ${Math.max(ia, ib)}`, angle]));
+        const folds = new Map(creases.map((crease) => [`${Math.min(crease.ia, crease.ib)} ${Math.max(crease.ia, crease.ib)}`, crease]));
         faces.forEach((face, f) => {
             for (const triangle of PaperMesh.triangles(points, face)) {
                 triangle.forEach((a, i) => {
                     const b = triangle[(i + 1) % 3], key = `${Math.min(a, b)} ${Math.max(a, b)}`;
                     if (!edges.has(key)) {
                         const length = Math.hypot(points[a].xf - points[b].xf, points[a].yf - points[b].yf);
-                        edges.set(key, {a, b, length, wings: [], angle: angles.get(key) ?? 0, turned: 0, inner: true, f});
+                        const {angle, rank, from = 0} = folds.get(key) ?? {angle: 0, rank: 0};
+                        edges.set(key, {a, b, length, wings: [], angle, from, rank, turned: from, inner: true, f});
                         this.edges.push(edges.get(key));
                     }
                     const edge = edges.get(key);
@@ -325,9 +405,9 @@ class PaperMesh {
         return angle;
     }
 
-    // What the paper resists: stretched edges, creases away from their angle at `progress`,
+    // What the paper resists: stretched edges, hinges away from their angle in `targets`,
     // points away from `goal` times `pull`
-    energy(x, gradient, progress, goal, pull) {
+    energy(x, gradient, targets, goal, pull) {
         let energy = 0;
         gradient.fill(0);
         for (const {a, b, length} of this.edges) {
@@ -339,14 +419,14 @@ class PaperMesh {
             gradient[i] -= f * dx; gradient[i + 1] -= f * dy; gradient[i + 2] -= f * dz;
             gradient[j] += f * dx; gradient[j + 1] += f * dy; gradient[j + 2] += f * dz;
         }
-        for (const hinge of this.hinges) {
+        this.hinges.forEach((hinge, h) => {
             // Faces stay flatter than creases
-            const k = hinge.length * (hinge.inner ? 0.05 : 0.01), target = hinge.angle * progress;
+            const k = hinge.length * (hinge.inner ? 0.05 : 0.01), target = targets[h];
             PaperMesh.hinge(x, hinge, gradient, (angle) => {
                 energy += k * (angle - target) ** 2 / 2;
                 return k * (angle - target);
             });
-        }
+        });
         if (pull) {
             for (let i = 0; i < this.size; i++) {
                 energy += pull * (x[i] - goal[i]) ** 2 / 2;
@@ -357,10 +437,10 @@ class PaperMesh {
     }
 
     // Move x to a rest position (L-BFGS), the points of `fixed` staying where they are
-    relax(x, fixed, progress, goal, pull) {
+    relax(x, fixed, targets, goal, pull) {
         const n = this.size, memory = [];
         const measure = (gradient) => {
-            const energy = this.energy(x, gradient, progress, goal, pull);
+            const energy = this.energy(x, gradient, targets, goal, pull);
             for (const p of fixed) gradient.fill(0, 3 * p, 3 * p + 3);
             return energy;
         };
@@ -417,12 +497,12 @@ class PaperMesh {
 
 export class Collapse {
     // `error` says why the pattern can't be folded flat, null when it can
-    constructor(model) {
+    constructor(model, options) {
         this.error = null;
         this.points = model.points;
         this.faces = model.faces;
         try {
-            this.prepare(model);
+            this.prepare(model, options);
         } catch (error) {
             if (!(error instanceof CollapseError)) throw error;
             this.error = error.message;
@@ -433,11 +513,14 @@ export class Collapse {
         const deadline = performance.now() + COLLAPSE_TIMEOUT;
         const index = new Map(this.points.map((p, i) => [p, i]));
         const faceIndex = new Map(this.faces.map((face, i) => [face, i]));
-        const creases = [];
+        const creases = [], borders = new Set();
         for (const segment of model.segments) {
             const sides = Model.incidentFaces(model, segment);
-            if (sides.length !== 2) continue;
             const {p1, p2, assignment} = segment;
+            if (sides.length !== 2) {
+                borders.add(index.get(p1)).add(index.get(p2));
+                continue;
+            }
             const angle = {M: -Math.PI, V: Math.PI}[assignment] ?? 0;
             creases.push({a: p1, b: p2, ia: index.get(p1), ib: index.get(p2), f: faceIndex.get(sides[0]), g: faceIndex.get(sides[1]), angle});
         }
@@ -446,21 +529,41 @@ export class Collapse {
         const areas = this.faces.map(({points}) => Math.abs(Face.area2dFlat(points)));
         this.still = areas.indexOf(Math.max(...areas));
         this.laySheet();
+        this.checkFlat();
         this.places = this.placeFaces(creases);
+        collapseRanks(creases, borders).forEach((rank, c) => { creases[c].rank = rank; });
+        this.prepareMotion(creases, index, deadline);
+    }
+
+    // Layers and mesh, once the final places are known
+    prepareMotion(creases, index, deadline, known, prefer) {
         const polygons = this.faces.map(({points}, i) => {
             const polygon = points.map((p) => collapsePlace(this.places[i], p));
             return Face.area2dFlat(polygon) < 0 ? polygon.reverse() : polygon;
         });
-        this.order = new LayerOrder(this.places, creases, polygons, deadline);
+        this.order = new LayerOrder(this.places, creases, polygons, deadline, known, prefer);
+        // Creases without a mark yet: the layers tell mountain or valley
+        for (const crease of creases) {
+            if (crease.isFree) crease.angle = Math.PI * this.order.above(crease.g, crease.f) * collapseSide(this.places[crease.f]);
+        }
         const faces = this.faces.map(({points}) => points.map((p) => index.get(p)));
+        this.stages = 1 + creases.reduce((max, {rank}) => Math.max(max, rank), 0);
         this.mesh = new PaperMesh(this.points, faces, creases);
         this.fixed = faces[this.still];
+        this.prepareTurns(creases, faces);
         this.goal = new Float64Array(this.points.length * 3);
         faces.forEach((face, f) => face.forEach((i) => {
             const {xf, yf} = collapsePlace(this.places[f], this.points[i]);
             this.goal.set([xf, yf, 0], 3 * i);
         }));
-        this.keys = [new Float64Array(this.points.flatMap(({xf, yf}) => [xf, yf, 0]))];
+        // Positions on the way and distance covered at each one, see travel()
+        this.keys = null;
+        this.reached = null;
+        // Distance from which a first crease is closing on its target: from there layers can lie on each other and need their offsets
+        this.closed = Infinity;
+        const levels = this.order.levels(), base = levels[this.still];
+        this.offsets = levels.map((level, i) => 0.1 * (level - base) * collapseSide(this.places[i]));
+        this.flatOffsets = this.faces.map(({offset}) => offset);
         // Longest stretch on the way, see PaperMesh.strain()
         this.strain = 0;
         this.spent = 0;
@@ -481,6 +584,15 @@ export class Collapse {
         const w = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]].map((c) => c / scale);
         const origin = {x: o.x, y: o.y, z: o.z};
         this.toSheet = (x, y, z) => ['x', 'y', 'z'].map((k, i) => origin[k] + (x - o.xf) * u[i] + (y - o.yf) * v[i] + z * w[i]);
+        // u, v and w are orthogonal, all of them of length `scale`
+        this.fromSheet = (p) => {
+            const d = [p.x - o.x, p.y - o.y, p.z - o.z];
+            const [x, y, z] = [u, v, w].map((axis) => axis.reduce((sum, c, i) => sum + c * d[i], 0) / scale ** 2);
+            return [o.xf + x, o.yf + y, z];
+        };
+    }
+
+    checkFlat() {
         const isFlat = this.points.every((p) => {
             const [x, y, z] = this.toSheet(p.xf, p.yf, 0);
             return Math.hypot(p.x - x, p.y - y, p.z - z) < 1;
@@ -516,43 +628,161 @@ export class Collapse {
         return places;
     }
 
-    // Positions at step k of the way, each one computed from the previous one
-    key(k) {
-        while (this.keys.length <= k) {
-            const t = this.keys.length / COLLAPSE_KEYS;
-            const x = this.keys.at(-1).slice();
-            const pulled = Math.max(0, (t - COLLAPSE_PULL) / (1 - COLLAPSE_PULL));
-            const start = performance.now();
-            const inTime = this.spent < COLLAPSE_MOTION_TIMEOUT;
-            if (inTime) {
-                this.mesh.relax(x, this.fixed, Math.min(1, t / COLLAPSE_PULL), this.goal, pulled && 0.001 * 1e4 ** pulled);
-            }
-            const left = COLLAPSE_KEYS + 1 - this.keys.length;
-            const isStuck = x.some((v, i) => Math.abs(this.goal[i] - v) > COLLAPSE_STEP * left);
-            if (!inTime || (pulled > COLLAPSE_LANDING && isStuck)) {
-                x.forEach((v, i) => { x[i] += (this.goal[i] - v) / left; });
-            }
-            this.spent += performance.now() - start;
-            this.strain = Math.max(this.strain, this.mesh.strain(x));
-            this.keys.push(this.keys.length === COLLAPSE_KEYS ? this.goal : x);
+    // Ways to go from face to face across the creases, from the still face, all of them to check the loops
+    prepareTurns(creases, faces) {
+        this.faceIndexes = faces;
+        const hinges = new Map(this.mesh.hinges.map(({a, b}, h) => [`${Math.min(a, b)} ${Math.max(a, b)}`, h]));
+        const around = faces.map(() => []);
+        for (const {a, b, ia, ib, f, g} of creases) {
+            const h = hinges.get(`${Math.min(ia, ib)} ${Math.max(ia, ib)}`);
+            const side = Math.sign(this.faces[g].points.reduce((sum, p) => sum + collapseDistance(a, b, p), 0));
+            around[f].push({a, b, h, f, g, side});
+            around[g].push({a, b, h, f: g, g: f, side: -side});
         }
-        return this.keys[k];
+        const seen = new Set([this.still]);
+        this.turns = [];
+        for (const face of seen) {
+            for (const turn of around[face]) {
+                if (seen.has(turn.g)) continue;
+                seen.add(turn.g);
+                this.turns.push(turn);
+            }
+        }
+        this.canBeRigid = seen.size === faces.length && this.turns.every(({h}) => h !== undefined);
     }
 
-    // Move the points of the model where they are at time t, 0 flat, 1 folded
+    // Exact positions with these angles of the hinges, the faces staying flat, null when they can't
+    rigid(angles) {
+        if (!this.canBeRigid) return null;
+        const places = [];
+        places[this.still] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+        for (const {a, b, h, f, g, side} of this.turns) places[g] = collapseTurn(places[f], a, b, side * angles[h]);
+        const x = new Float64Array(this.points.length * 3).fill(NaN);
+        for (const [f, face] of this.faceIndexes.entries()) {
+            const m = places[f];
+            for (const i of face) {
+                const {xf, yf} = this.points[i];
+                for (let c = 0; c < 3; c++) {
+                    const v = m[4 * c] * xf + m[4 * c + 1] * yf + m[4 * c + 3];
+                    if (Math.abs(x[3 * i + c] - v) > COLLAPSE_RIGID) return null;
+                    x[3 * i + c] = v;
+                }
+            }
+        }
+        return x;
+    }
+
+    // Compute the whole way, once: the speed depends on its length
+    travel() {
+        if (this.keys) return;
+        const {hinges} = this.mesh;
+        // Each position goes with the angles of the hinges, that can't be read again without their history
+        const steps = [this.startStep()];
+        while (steps.length <= COLLAPSE_KEYS) steps.push(this.nextStep(steps));
+        const way = [steps[0]];
+        for (let k = 1; k < steps.length; k++) way.push(...this.between(steps[k - 1], steps[k], COLLAPSE_HALVINGS), steps[k]);
+        this.keys = way.map(({x}) => x);
+        this.reached = [0];
+        for (let k = 1; k < way.length; k++) {
+            this.reached.push(this.reached[k - 1] + Collapse.distance(this.keys[k - 1], this.keys[k]));
+        }
+        const closing = way.findIndex(({angles}) => hinges.some(({angle}, h) =>
+            angle && angle !== hinges[h].from && Math.abs(angles[h] - angle) < COLLAPSE_CLOSED));
+        this.closed = this.reached[closing - 1];
+    }
+
+    startStep() {
+        const x = new Float64Array(this.points.flatMap(({xf, yf}) => [xf, yf, 0]));
+        return {x, angles: this.mesh.hinges.map(() => 0), isRigid: true};
+    }
+
+    // Longest move of a point between two positions
+    static distance(from, to) {
+        let max = 0;
+        for (let i = 0; i < from.length; i += 3) {
+            max = Math.max(max, Math.hypot(to[i] - from[i], to[i + 1] - from[i + 1], to[i + 2] - from[i + 2]));
+        }
+        return max;
+    }
+
+    // Angles of the hinges at step k: the ranks fold one after the other, each one ending right on a step
+    targets(k) {
+        const count = COLLAPSE_KEYS * COLLAPSE_PULL;
+        return this.mesh.hinges.map(({angle, from, rank}) => {
+            const start = Math.floor(count * rank / this.stages), end = Math.floor(count * (rank + 1) / this.stages);
+            return from + (angle - from) * Math.max(0, Math.min(1, (k - start) / Math.max(1, end - start)));
+        });
+    }
+
+    // Position following the ones in `steps`, computed from the last one
+    nextStep(steps) {
+        const {hinges} = this.mesh;
+        const targets = this.targets(steps.length);
+        // Once the paper had to bend, no way back: folded flat it is rigid again, but far from there
+        const exact = steps.at(-1).isRigid && this.rigid(targets);
+        if (exact) return {x: exact, angles: targets, isRigid: true};
+        const t = steps.length / COLLAPSE_KEYS;
+        const x = steps.at(-1).x.slice();
+        const pulled = Math.max(0, (t - COLLAPSE_PULL) / (1 - COLLAPSE_PULL));
+        const start = performance.now();
+        const inTime = this.spent < COLLAPSE_MOTION_TIMEOUT;
+        if (inTime) {
+            this.mesh.relax(x, this.fixed, targets, this.goal, pulled && 0.001 * 1e4 ** pulled);
+        }
+        const left = COLLAPSE_KEYS + 1 - steps.length;
+        const isStuck = x.some((v, i) => Math.abs(this.goal[i] - v) > COLLAPSE_STEP * left);
+        if (!inTime || (pulled > COLLAPSE_LANDING && isStuck)) {
+            x.forEach((v, i) => { x[i] += (this.goal[i] - v) / left; });
+        }
+        this.spent += performance.now() - start;
+        this.strain = Math.max(this.strain, this.mesh.strain(x));
+        return steps.length === COLLAPSE_KEYS ? {x: this.goal, angles: hinges.map(({angle}) => angle)}
+            : {x, angles: hinges.map(({turned}) => turned)};
+    }
+
+    // Positions to add between two others too far apart: creases held by the others can fold all of a sudden
+    between(from, to, halvings) {
+        const distance = Collapse.distance(from.x, to.x);
+        if (!halvings || distance <= COLLAPSE_SPACING || this.spent >= COLLAPSE_MOTION_TIMEOUT) return [];
+        const {hinges} = this.mesh;
+        const targets = from.angles.map((angle, h) => (angle + to.angles[h]) / 2);
+        const exact = from.isRigid && to.isRigid && this.rigid(targets);
+        if (exact) {
+            const middle = {x: exact, angles: targets, isRigid: true};
+            return [...this.between(from, middle, halvings - 1), middle, ...this.between(middle, to, halvings - 1)];
+        }
+        const start = performance.now();
+        const x = from.x.map((v, i) => (v + to.x[i]) / 2);
+        hinges.forEach((hinge, h) => { hinge.turned = targets[h]; });
+        this.mesh.relax(x, this.fixed, targets, this.goal, 0);
+        this.spent += performance.now() - start;
+        // Not really in between: better go straight
+        if (Math.max(Collapse.distance(from.x, x), Collapse.distance(x, to.x)) > 0.9 * distance) return [];
+        this.strain = Math.max(this.strain, this.mesh.strain(x));
+        const middle = {x, angles: hinges.map(({turned}) => turned)};
+        return [...this.between(from, middle, halvings - 1), middle, ...this.between(middle, to, halvings - 1)];
+    }
+
+    // Move the points of the model where they are at time t, 0 flat, 1 folded, at a constant speed
     moveTo(t) {
-        const at = Math.max(0, Math.min(1, t)) * COLLAPSE_KEYS;
-        const k = Math.min(Math.floor(at), COLLAPSE_KEYS - 1), r = at - k;
-        const from = this.key(k), to = r ? this.key(k + 1) : from;
+        this.travel();
+        const at = Math.max(0, Math.min(1, t)) * this.reached.at(-1);
+        const next = Math.max(1, this.reached.findIndex((d) => d >= at)), before = this.reached[next - 1];
+        const from = this.keys[next - 1], to = this.keys[next];
+        const r = (at - before) / (this.reached[next] - before || 1);
+        // No rounding at the end
         this.points.forEach((p, i) => {
-            const [x, y, z] = [0, 1, 2].map((c) => from[3 * i + c] + r * (to[3 * i + c] - from[3 * i + c]));
+            const [x, y, z] = [0, 1, 2].map((c) => t >= 1 ? this.goal[3 * i + c]
+                : from[3 * i + c] + r * (to[3 * i + c] - from[3 * i + c]));
             [p.x, p.y, p.z] = this.toSheet(x, y, z);
         });
+        // The final offsets suit the layers already closed: they keep their order until the end
+        if (at > this.closed) this.stack();
+        else this.faces.forEach((face, i) => { face.offset = this.flatOffsets[i]; });
     }
 
     // Offsets of the faces once folded, along their normal, see Model.stackFaces()
     stack() {
-        const levels = this.order.levels(), base = levels[this.still];
-        this.faces.forEach((face, i) => { face.offset = 0.1 * (levels[i] - base) * collapseSide(this.places[i]); });
+        this.faces.forEach((face, i) => { face.offset = this.offsets[i]; });
     }
 }

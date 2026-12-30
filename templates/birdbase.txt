@@ -1,0 +1,22 @@
+d 200 200
+by2d p1 p3
+split s1 0.5
+split s3 0.5
+by2d p4 p5
+split s0 0.5
+split s2 0.5
+by2d p7 p8
+split s8 0.585786437627
+by2d p1 p9
+by2d p2 p9
+split s12 0.414213562373
+by2d p2 p10
+by2d p3 p10
+split s9 0.414213562373
+by2d p0 p11
+by2d p3 p11
+split s13 0.585786437627
+by2d p0 p12
+by2d p1 p12
+mountain s15 s8 s16 s18 s19 s17 s20 s21 s22 s24 s13 s25
+valley s7 s4 s12 s14 s9 s23

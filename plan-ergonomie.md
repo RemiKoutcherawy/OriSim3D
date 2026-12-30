@@ -38,6 +38,13 @@ Le résultat s’écarte du plan sur quatre points, la suite du document décriv
 - les gestes ne donnent que des angles multiples de 45°, sans angle libre ;
 - un `.cp` ouvert est traduit en instructions quand c’est possible.
 
+Ajouté depuis, au-delà du plan :
+
+- `collapse` plie tout un patron marqué montagne/vallée ;
+- les plis composés des livres sont des commandes : `reverseInside`, `reverseOutside`, `crimpFold`, `squashFold`,
+  `swivelFold`, `petalFold`, `rabbitEar` (voir le README). Ils ne se font pas encore à la souris ;
+- `check` signale les plis contraires à leur marque, et la vue 2D affiche le label de l’élément survolé.
+
 ---
 
 ## Comment je peux prendre en charge le développement
@@ -205,8 +212,8 @@ Cet ordre était la proposition initiale ; les six lots sont maintenant intégr�
 ## Hors scope volontaire
 
 - **Calque image ou scan dans l'application** : supprimé du plan, le livre papier suffit.
-- Solveur automatique de collapse, collisions ou ordre physique des calques.
-- Reverse-fold, nouveau format maître, keyframes, framework ou build step, export vidéo.
+- Collisions pendant le mouvement. Le collapse, l’ordre des couches et les plis renversés, d’abord exclus, ont été réalisés.
+- Nouveau format maître, keyframes, framework ou build step, export vidéo.
 - Reproduction complète de toutes les fonctionnalités de diagrammes d'Ori Studio.
 
 ## Points de vigilance

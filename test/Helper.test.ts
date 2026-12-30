@@ -387,7 +387,7 @@ describe("Helper Tests", () => {
     helper.down([], [s0], [], 0, 0);
     helper.up([], [s0], []);
     assertEquals(s0.select, true);
-    assertEquals(cmd[0], `// selectSegments s0(${Math.round(Segment.length2d(s0))},${Math.round(Segment.length3d(s0))})`);
+    assertEquals(cmd[0], `// selectSegments s0(${Math.round(Segment.length2d(s0))},${Math.round(Segment.length3d(s0))}) B`);
 
     cmd.length = 0;
     helper.down([], [s0], [], 0, 0);
@@ -410,7 +410,18 @@ describe("Helper Tests", () => {
     // An axis is a single line: only the topmost of the stack gets armed
     assertEquals(s0.select, true);
     assertEquals(sExtra.select, false);
-    assertEquals(cmd[0], `// selectSegments ${helper.id(s0)}(${Math.round(Segment.length2d(s0))},${Math.round(Segment.length3d(s0))})`);
+    assertEquals(cmd[0], `// selectSegments ${helper.id(s0)}(${Math.round(Segment.length2d(s0))},${Math.round(Segment.length3d(s0))}) B`);
+  });
+
+  it("click on a point logs its place on the pattern and in space", () => {
+    const { model, command, helper } = setup();
+    const cmd = captureCmd(command);
+    const p0 = model.points[0];
+    p0.y = -86.6025;
+    p0.z = 100;
+    helper.down([p0], [], [], 0, 0);
+    helper.up([p0], [], []);
+    assertEquals(cmd, ["// selectPoints p0(-200,-200)(-200,-86.6,100)"]);
   });
 
   it("click on stacked faces selects all of them, toggles off, and logs ids", () => {

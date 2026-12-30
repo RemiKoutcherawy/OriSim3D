@@ -49,6 +49,25 @@ Le `.cp` est uniquement un format d’échange du **patron à plat** : il ne con
 plié, ni la superposition des faces, ni la timeline, ni les flèches. Le script texte natif reste
 le format maître pour enregistrer l’ensemble du modèle et de ses instructions.
 
+## Plis composés
+
+Ces commandes font en une seule étape les plis nommés dans les livres, sur un papier plié à plat. Elles tracent
+elles-mêmes les plis, les marquent montagne ou vallée et ordonnent les couches. Précédées de `t 1500`, elles sont animées.
+
+| Commande | Arguments |
+|---|---|
+| `reverseInside a b pointe` | la pointe rentre entre les deux couches, en pliant sur la ligne `a b` |
+| `reverseOutside a b pointe` | la pointe se retourne autour des deux couches |
+| `crimpFold a b c d pointe` | deux renversés intérieurs, sur `a b` puis sur `c d`, plus près de la pointe |
+| `squashFold sommet charnière pointe` | le bord plié `sommet pointe` s’ouvre et s’aplatit sur `sommet charnière` |
+| `swivelFold sommet charnière pointe arrivée` | comme `squashFold`, mais le bord s’aplatit sur `sommet arrivée` |
+| `petalFold pointe sommet` | la pointe se lève vers le sommet, ses deux côtés se replient au milieu |
+| `rabbitEar a b oreille` | les deux côtés de l’oreille vont sur `a b`, l’oreille se couche vers `b` |
+
+Les arguments sont des points, `p4` par exemple, et la commande plie toutes les couches du rabat. Un seul pli composé
+par ligne. Si le pli est impossible, la console en donne la raison et le papier ne change pas. Le menu Plis de base,
+« Plis composés (commandes) », les montre tous ; le bouton lecture passe au suivant.
+
 ## Autres simulateurs
 
 [Origami Simulator](https://origamisimulator.org/) 
@@ -84,5 +103,9 @@ Garder le livre à côté de l'écran. Une étape du livre correspond en génér
 * Dans la vue 2D, la molette ou deux doigts zooment ; glisser hors du papier, ou avec le bouton
   droit, déplace la vue ; un double-clic hors du papier la recadre.
 * Édition > Labels affiche les numéros des points, plis et faces, utiles pour la console.
+  Dans la vue 2D, l’élément survolé affiche toujours le sien.
 * Édition > Lignes 3D affiche ou masque les traits dessinés sur le modèle 3D. La sélection et le survol restent visibles.
+* Cliquer sur un point, un pli ou une face écrit dans la console ses coordonnées, ses longueurs ou son décalage.
+* `check` sélectionne les plis étirés et signale ceux qui sont pliés à l’inverse de leur marque montagne ou vallée.
+* `offset 10 f2` avance la face `f2` d’une couche, `offset -10 f2` la recule, quel que soit le côté visible.
 * Le menu « Plis de base » propose des bases prêtes à l'emploi.

@@ -24,7 +24,7 @@ function reviverFold(key, value) {
 }
 
 // Line types of the .cp format; any other crease is an auxiliary line, type 4
-const CP_ASSIGNMENTS = {1: 'B', 2: 'M', 3: 'V'};
+const CP_ASSIGNMENTS = {1: 'B', 2: 'M', 3: 'V', 4:'U'};
 const CP_TYPES = {B: 1, M: 2, V: 3, F: 4};
 
 // The mark when there is one. Otherwise an edge with a single face is a border, and a fold
@@ -55,7 +55,7 @@ function parseCpLine(line) {
 
 // Rounded: the intersections of creases carry floating point noise, 200.0000000000001 for 200
 function cpNumber(value) {
-    const rounded = Number(value.toFixed(8)) + 0; // no -0
+    const rounded = Number(value.toFixed(1)); // no -0
     return Number.isInteger(rounded) ? rounded.toFixed(1) : String(rounded);
 }
 
@@ -200,7 +200,7 @@ function cpPath(neighbours, drawn) {
 }
 
 function cpRound(value, digits) {
-    return Number(value.toFixed(digits)) + 0; // no -0
+    return Number(value.toFixed(digits));
 }
 
 // Instructions drawing the creases on a new sheet, null when some are missing

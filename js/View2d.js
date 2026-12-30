@@ -77,7 +77,7 @@ export class View2d {
         // Small dots of constant size on screen, bigger when they hold a label
         const unit = 1 / this.scale;
         const radius = this.model.labels ? 8 : 3 * unit;
-        const hoverRadius = this.model.labels ? 12 : 8 * unit;
+        const hoverRadius = 12;
         points.forEach(p => {
             const xc = p.xf;
             const yc = -p.yf;
@@ -86,8 +86,8 @@ export class View2d {
             context2d.fillStyle = p.select ? 'red' : p.hover ? 'blue' : this.model.labels ? 'skyblue' : 'black';
             context2d.fill();
 
-            // label
-            if (!this.model.labels) return;
+            // Label, always on the hovered point
+            if (!this.model.labels && !p.hover) return;
             context2d.fillStyle = p.hover ? 'white' : 'black';
             const label = String(this.model.points.indexOf(p));
             context2d.fillText(label, xc - 4 * label.length, yc + 5);
@@ -108,8 +108,8 @@ export class View2d {
                 width: s.hover ? 6 : s.select ? 4 : undefined,
                 unit: 1 / this.scale,
             });
-            // Direction, index and angle only with the labels
-            if (!this.model.labels) return;
+            // Direction, index and angle only with the labels or on the hovered segment
+            if (!this.model.labels && !s.hover) return;
             // Add an arrow on p2
             const arrowLength = 20;
             const arrowAngle = Math.PI / 7;
@@ -166,7 +166,8 @@ export class View2d {
             context2d.closePath();
             context2d.fillStyle = f.hover ? 'lightcyan' : f.select ? 'pink' : 'lightblue';
             context2d.fill();
-            if (!this.model.labels) return;
+            // Index and normal only with the labels or on the hovered face
+            if (!this.model.labels && !f.hover) return;
 
             cx /= pts.length;
             cy /= pts.length;

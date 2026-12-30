@@ -92,6 +92,7 @@
   <details name="nav-menu">
     <summary>Plis de base<span class="chev">›</span></summary>
     <button type="button" data-load="all-folds">Tous les plis de base</button>
+    <button type="button" data-load="compound-folds">Plis composés (commandes)</button>
     <button type="button" data-load="squash-fold">Squash fold</button>
     <button type="button" data-load="rabbit-ear-fold">Rabbit-ear fold</button>
     <button type="button" data-load="reverse-fold">Reverse fold</button>
@@ -104,6 +105,8 @@
     <summary>Exemples<span class="chev">›</span></summary>
     <button type="button" data-load="cocotte">Cocotte</button>
     <button type="button" data-load="plane">Plane</button>
+    <button type="button" data-load="birdbase">Bird base</button>
+    <button type="button" data-load="crane">Crane</button>
     <button type="button" data-load="test">Test</button>
   </details>
 
@@ -280,7 +283,22 @@
 
 <!-- Inline models -->
 <template id="test">
+  // Petal fold — fold both sides of a flap to the center, then flatten
   d 200 200
+  by2d p0 p2 by2d p1 p3
+  c2d p0 p1 c2d p1 p2
+  t 200 r s11 -180 p1 r s15 -180 p3 a p5 p2 p7
+  t 200 r s6 -90 p7 r s7 -90 p5 a p2
+  t 200 fit
+  tz 45 z 0.71
+  b3d s6 s1
+  b3d s6 s10
+  by3d p9 p11
+  t 200 zoom 0.75 0 0 move 0 -75 0
+  // Petal fold
+  t 2000 r s31 180 p2 a p5 p7
+  check
+  t 100 fit
 </template>
 
 <template id="plane">

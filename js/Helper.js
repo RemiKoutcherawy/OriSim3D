@@ -231,8 +231,17 @@ export class Helper {
         this.logSelectedSegments();
     }
 
+    // Place on the pattern (xf,yf), then in space (x,y,z)
+    logSelectedPoints() {
+        const round = (...values) => values.map(v => Math.round(v * 10) / 10).join(',');
+        const ids = this.model.points.filter(p => p.select).map(p => `${this.id(p)}(${round(p.xf, p.yf)})(${round(p.x, p.y, p.z)})`);
+        if (ids.length) {
+            this.command.command(`// selectPoints ${ids.join(' ')}`);
+        }
+    }
+
     logSelectedSegments() {
-        const ids = this.model.segments.filter(s => s.select).map(s => `${this.id(s)}(${Math.round(Segment.length2d(s))},${Math.round(Segment.length3d(s) / this.model.scale)})`);
+        const ids = this.model.segments.filter(s => s.select).map(s => `${this.id(s)}(${Math.round(Segment.length2d(s))},${Math.round(Segment.length3d(s) / this.model.scale)}) ${s.assignment}`);
         if (ids.length) {
             this.command.command(`// selectSegments ${ids.join(' ')}`);
         }
@@ -335,6 +344,7 @@ export class Helper {
             this.touchTime = Date.now();
             this.lastClickPoints = [...this.downPoints];
             this.toggleStack(this.downPoints);
+            this.logSelectedPoints();
             return;
         }
 
@@ -426,7 +436,8 @@ export class Helper {
             // Different face: select Up front only; keep points/segments
             this.upFace.select = true;
         }
-        const ids = this.model.faces.filter(f => f.select).map(f => `${this.id(f)}(${f.offset})`);
+        // Positive forward, like the offset command
+        const ids = this.model.faces.filter(f => f.select).map(f => `${this.id(f)}(${Math.round(Model.facing(f) * f.offset * 10) / 10})`);
         if (ids.length) {
             this.command.command(`// selectFaces ${ids.join(' ')}`);
         }

@@ -3,9 +3,9 @@ d 200 200
 t 100 tx -30
 c2d p1 p2
 c2d p0 p1
-t 500 r s6 -180 p3 p7 p2
-c3d p0 p1
+t 500 r s6 180 p3 p7 p2
 by3d p6 p1
 t 500 fit
 t 1000 r s9 -180 p2 a p5
 check
+lines
