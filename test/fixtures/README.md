@@ -6,6 +6,9 @@ Fichiers publics utilisés comme références de compatibilité :
 - `faceless.cp` : <https://github.com/oriedita/oriedita/blob/master/oriedita-data/src/test/resources/faceless.cp>
 - `birdbase.cp` : <https://github.com/oriedita/oriedita/blob/master/oriedita-data/src/test/resources/birdbase.cp>
 
+- `crane.cp` : grue classique (cou, queue, bec, ailes), construite pour les tests à partir de `birdbase.cp`,
+  elle ne vient pas d'un fichier publié.
+
 Le format est documenté par ORIPA et par la bibliothèque publique `oriedita/fold` :
 
 - <https://mitani.cs.tsukuba.ac.jp/oripa/>

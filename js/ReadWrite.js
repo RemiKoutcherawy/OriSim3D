@@ -327,11 +327,14 @@ export class ReadWrite {
                 ReadWrite.loadScript(command, instructions);
                 // All at once: a large pattern has hundreds of instructions, one per frame is slow
                 while (command.runNext());
+                // Opened flat, the fold being the next step
+                command.prepareCollapse();
                 command.changed = true;
                 return 'cp';
             }
             ReadWrite.loadModel(command, ReadWrite.cpToModel(trimmed), 'cp');
             command.commandArea?.addLine?.('// Patron .cp non traduit en instructions : exporter en .cp ou .fold');
+            command.prepareCollapse();
             return 'cp';
         }
         ReadWrite.loadScript(command, trimmed);
