@@ -646,6 +646,30 @@ describe("Model", () => {
         const d2d = Math.hypot(p3.xf-p0.xf, p3.yf-p0.yf);
         assertEquals(d3d, d2d, 'Distances should be equal');
     });
+    it("moveOnSegment measures from the linked end and stays on the segment", () => {
+        const model = new Model().init(200, 200);
+        const [p0, p1, p2] = model.points;
+        // p2 is linked to p1, the second end, at the length of the segment
+        model.moveOnSegment(new Segment(p0, p1), [p2]);
+        assertEquals([p2.x, p2.y, p2.z], [p0.x, p0.y, p0.z], 'p2 should be at 400 from p1');
+        // Linked to none of the ends, and too far from p1
+        const far = new Point(200, 200, 0, 0, 0);
+        model.moveOnSegment(new Segment(p0, p1), [far]);
+        assertEquals([far.x, far.y, far.z], [p1.x, p1.y, p1.z], 'far should stop at the end');
+    });
+    it("snapPoints brings back to z = 0 a flat model only", () => {
+        const model = new Model().init(200, 200);
+        const [p0, p1, p2] = model.points;
+        p0.z = 5;
+        p1.z = -0.004;
+        model.snapPoints();
+        assertEquals(p0.z, 0, 'flat model: z should be 0');
+        // In volume
+        p0.z = 5;
+        p2.z = 100;
+        model.snapPoints();
+        assertEquals([p0.z, p2.z], [5, 100], 'model in volume: z should be kept');
+    });
     describe("split Segment", () => {
         it("splitSegmentOnPoint2d", () => {
             const model = new Model().init(200, 200);

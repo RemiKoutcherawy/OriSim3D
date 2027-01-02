@@ -750,21 +750,27 @@ export class Model {
     }
 
     // Move on a segment s the following points.
+    // The place is the 2d distance to the end the point is linked to, p1 by default:
+    // across folds the 2d distance to the other end means nothing.
     moveOnSegment(s, points) {
-        const A = s.p1, B = s.p2;
-        const lengthAB = Math.hypot(B.xf - A.xf, B.yf - A.yf);
+        const lengthAB = Math.hypot(s.p2.xf - s.p1.xf, s.p2.yf - s.p1.yf);
         points.forEach((p) => {
-            const t = lengthAB === 0 ? 0 : Math.hypot(p.xf - A.xf, p.yf - A.yf) / lengthAB;
+            const fromP2 = !this.getSegment(p, s.p1) && this.getSegment(p, s.p2);
+            const [A, B] = fromP2 ? [s.p2, s.p1] : [s.p1, s.p2];
+            // Never beyond the other end
+            const t = lengthAB === 0 ? 0 : Math.min(1, Math.hypot(p.xf - A.xf, p.yf - A.yf) / lengthAB);
             p.x = A.x + t * (B.x - A.x);
             p.y = A.y + t * (B.y - A.y);
             p.z = A.z + t * (B.z - A.z);
         });
     }
 
-    // snap points near each other, and round coordinates
+    // snap points near each other, and round coordinates.
+    // Only a flat model is brought back to z = 0: in volume a small z is a real height
     snapPoints() {
+        const flat = this.points.every((p) => Math.abs(p.z) <= 6);
         this.points.forEach((p, i) => {
-            if (Math.abs(p.z) <= 6) p.z = 0;
+            if (flat) p.z = 0;
             p.x = Math.round(p.x * 100) / 100;
             p.y = Math.round(p.y * 100) / 100;
             p.z = Math.round(p.z * 100) / 100;
@@ -939,13 +945,15 @@ export class Model {
     // are the positions shortly before landing, see snapshotPositions(): on each plane, the faces
     // that were above it go on top of the pile, the ones that were below go under it. Layers moving
     // together keep their order, reversed by itself as an offset follows the normal of the face.
+    // Layers landing on the same side from different folds are ordered by separateLayers().
     stackFaces(before) {
         const step = 0.1;
         const index = new Map(this.points.map((p, i) => [p, 3 * i]));
         const remaining = new Set(this.faces);
         for (const first of this.faces) {
             if (!remaining.has(first)) continue;
-            const [nx, ny, nz] = Model.normal(first);
+            const normal = Model.normal(first);
+            const [nx, ny, nz] = normal;
             const {x, y, z} = first.points[0];
             const height = (px, py, pz) => (px - x) * nx + (py - y) * ny + (pz - z) * nz;
             const up = (face) => {
@@ -958,13 +966,14 @@ export class Model {
             const above = [], still = [], below = [];
             for (const face of pile) {
                 remaining.delete(face);
-                const sum = face.points.reduce((total, p) => {
+                const heights = face.points.map((p) => {
                     const i = index.get(p);
-                    return total + height(before[i], before[i + 1], before[i + 2]);
-                }, 0);
-                const from = sum / face.points.length;
+                    return height(before[i], before[i + 1], before[i + 2]);
+                });
+                const from = heights.reduce((total, h) => total + h, 0) / heights.length;
                 const side = Math.sign(up(face));
-                (from > 1 ? above : from < -1 ? below : still).push({face, side, level: face.offset * side});
+                const layer = {face, side, level: face.offset * side, polygon: this.layerPolygon(face, normal, side, heights)};
+                (from > 1 ? above : from < -1 ? below : still).push(layer);
             }
             this.separateLayers(above, step);
             this.separateLayers(below, step);
@@ -976,23 +985,87 @@ export class Model {
         }
     }
 
-    // Layers moving together can land at the same height, or in the wrong order when their offsets date from
-    // before the fold, on both sides of a closed crease: its mark tells which one is on top.
-    // In a valley, the face turned over covers the other one.
-    separateLayers(layers, step) {
-        for (let pass = 0, moved = true; moved && pass < layers.length; pass++) {
-            moved = false;
-            for (const segment of this.segments) {
-                if (segment.assignment !== 'M' && segment.assignment !== 'V') continue;
-                const [a, b] = Model.incidentFaces(this, segment).map((face) => layers.find((layer) => layer.face === face));
-                if (!a || !b || a.side === b.side) continue;
-                const [turned, upright] = a.side < 0 ? [a, b] : [b, a];
-                const [over, under] = segment.assignment === 'V' ? [turned, upright] : [upright, turned];
-                if (over.level - under.level > 1e-6) continue;
-                over.level = under.level + step;
-                moved = true;
-            }
+    // Corners of a face on the plane of its pile, counterclockwise, in the units of the pattern,
+    // with the height `h` each one had before landing
+    layerPolygon(face, normal, side, heights) {
+        const [nx, ny, nz] = normal;
+        const u = Vector3.normalize(Math.abs(nx) < 0.9 ? new Vector3(0, nz, -ny) : new Vector3(-nz, 0, nx));
+        const v = Vector3.cross(new Vector3(nx, ny, nz), u);
+        const polygon = face.points.map((p, i) => ({xf: Vector3.dot(p, u) / this.scale, yf: Vector3.dot(p, v) / this.scale, h: heights[i] / this.scale}));
+        return side < 0 ? polygon.reverse() : polygon;
+    }
+
+    // Height before landing of the point of a layer now at p
+    static heightBefore(polygon, p) {
+        // From its widest corner
+        const [o, a, b] = polygon.map((q, i) => [polygon.at(i - 1), q, polygon[(i + 1) % polygon.length]])
+            .reduce((m, c) => Segment.CCWFlat(...c) > Segment.CCWFlat(...m) ? c : m);
+        const area = Segment.CCWFlat(o, a, b);
+        return o.h + Segment.CCWFlat(o, p, b) / area * (a.h - o.h) + Segment.CCWFlat(o, a, p) / area * (b.h - o.h);
+    }
+
+    // Which of two layers lying on each other goes on top: positive for a, negative for b, 0 when nothing tells.
+    // The mark of the closed crease between them, in a valley the face turned over covers the other one,
+    // else the one that was higher before landing, else, moving together, the one already on top.
+    static layerOrder(a, b, crease) {
+        if (a.side !== b.side && (crease?.assignment === 'M' || crease?.assignment === 'V')) {
+            return (crease.assignment === 'V') === (a.side < 0) ? 1 : -1;
         }
+        // Smallest overlap that counts, in area
+        if (![a, b].every(({polygon}) => Face.isConvex2d({points: polygon}))) return 0;
+        const common = Face.intersection2d(a.polygon, b.polygon);
+        if (common.length === 0 || Face.area2dFlat(common) < 2) return 0;
+        const gap = common.reduce((sum, p) => sum + Model.heightBefore(a.polygon, p) - Model.heightBefore(b.polygon, p), 0) / common.length;
+        if (Math.abs(gap) > 0.2) return gap;
+        return Math.abs(a.level - b.level) > 1e-6 ? a.level - b.level : 0;
+    }
+
+    // Layers moving together can land at the same height, or in the wrong order when their offsets date from
+    // before the fold, or when they turned around different axes. Each one is raised above the layers it covers,
+    // and so are in turn the ones lying on it: their order is read before any of them moves.
+    separateLayers(layers, step) {
+        const layerOf = new Map(layers.map((layer) => [layer.face, layer]));
+        const creases = new Map(layers.map((layer) => [layer, new Map()]));
+        for (const segment of this.segments) {
+            const [a, b] = Model.incidentFaces(this, segment).map((face) => layerOf.get(face));
+            if (!a || !b) continue;
+            creases.get(a).set(b, segment);
+            creases.get(b).set(a, segment);
+        }
+        const pairs = layers.flatMap((a, i) => layers.slice(i + 1).map((b) => {
+            const order = Model.layerOrder(a, b, creases.get(a).get(b));
+            return order === 0 ? null : order > 0 ? [a, b] : [b, a];
+        })).filter(Boolean);
+        const start = layers.map(({level}) => level);
+        const raise = (sheetOf) => {
+            for (let pass = 0; pass <= layers.length; pass++) {
+                let moved = false;
+                for (const [over, under] of pairs) {
+                    const by = under.level + step - over.level;
+                    if (by < 1e-6) continue;
+                    sheetOf(over).forEach((layer) => { layer.level += by; });
+                    moved = true;
+                }
+                if (!moved) return true;
+            }
+            return false;
+        };
+        // Neighbours with an unfolded crease between them are one sheet: they stay at the same height
+        const sheets = new Map();
+        for (const first of layers) {
+            if (sheets.has(first)) continue;
+            const sheet = new Set([first]);
+            for (const layer of sheet) {
+                for (const next of creases.get(layer).keys()) {
+                    if (next.side === layer.side && Math.abs(next.level - layer.level) < 1e-6) sheet.add(next);
+                }
+            }
+            sheet.forEach((layer) => sheets.set(layer, sheet));
+        }
+        if (raise((layer) => sheets.get(layer))) return;
+        // Sheets woven into each other: face by face
+        layers.forEach((layer, i) => { layer.level = start[i]; });
+        raise((layer) => [layer]);
     }
 
     static layerDepth(face) {

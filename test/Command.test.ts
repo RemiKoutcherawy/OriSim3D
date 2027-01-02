@@ -977,6 +977,50 @@ describe('Command', () => {
             }
         });
 
+        it('layers landing together from two different folds are all ordered', () => {
+            const clock = installClock(0);
+            try {
+                const cmd = new Command(new Model().init(200, 200));
+                // Paper hat, opened and flattened the other way: four layers turn around s15, the others around s11
+                cmd.command(`d 210 297
+                b2d s2 s0
+                r s6 180 p2 p3
+                c3d p4 p5
+                b3d s6 s9
+                r s13 180 p4 p10
+                b3d s7 s9
+                r s17 -180 p5 p12
+                by2d p9 p12
+                r s21 180 p9 p7 p3 p2
+                b3d s18 s5
+                r s17 180 p12 p2 p14
+                b3d s3 s4
+                r s26 180 p3
+                by2d p10 p11
+                r s28 -180 p8 p1 p10 p0
+                b2d s28 s1
+                r s31 -180 p1
+                b2d s14 s29
+                r s33 180 p0
+                by3d p15 p14
+                t 1000 r s15 109.47 p4 p5 p13 p7 p20 p25 p26 r s11 90 p1 p2 p14 p17 p11 p12 p21 p23
+                t 1000 r s15 70.53 p4 p5 p13 p7 p20 p25 p26 r s11 90 p1 p2 p14 p17 p11 p12 p21 p23`);
+                for (let i = 0; i < 300; i++) {
+                    clock.now += 16;
+                    cmd.anim();
+                }
+                const {faces} = cmd.model;
+                assertEquals(faces.every((face) => face.points.every((p: Point) => Math.abs(p.z) < 1)), true, 'the hat should be flat');
+                // f10 is the brim, in front of the layer f21 that it covers, itself in front of f17
+                const level = (f: number) => Model.facing(faces[f]) * faces[f].offset;
+                assertEquals(level(10) - level(21) > 0.05, true, `f10 ${level(10)} should be above f21 ${level(21)}`);
+                assertEquals(level(21) - level(17) > 0.05, true, `f21 ${level(21)} should be above f17 ${level(17)}`);
+                // f20 and f3 are one sheet, the crease between them is not folded
+                assertEquals(Math.abs(level(20) - level(3)) < 1e-6, true, `f20 ${level(20)} should be level with f3 ${level(3)}`);
+            } finally {
+                clock.restore();
+            }
+        });
         it('two layers folded together are reversed on top of the others, undo takes it back', () => {
             const cmd = new Command(new Model().init(200, 200));
             run(cmd, 'by2d p0 p2');

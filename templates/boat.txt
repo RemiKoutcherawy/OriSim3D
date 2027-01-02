@@ -1,0 +1,55 @@
+// Boat
+d 210 297
+il t 100 fit
+// t 200 ty 45 // to see if fold si on front or on back
+t 200 tx -30 // tilt to back
+b2d s2 s0 // bring s2 on s0
+t 100 r s6 180 p2 p3 // f1 on f0
+t 100 fit
+c3d p4 p5 // cross horizontal
+b3d s6 s9 // bring s6 on s9 mark top left bisector
+t 500 r s13 180 p4 p10 // f1 f0
+b3d s7 s9 // bring s7 on s9 mark top right bisector
+t 500 r s17 -180 p5 p12 // f2 f3
+// Mark horizontal fold
+by2d p9 p12
+// Fold front
+t 500 r s21 180 p9 p7 p3 p2 // f4 f7
+// Fold triangles
+b3d s18 s5 // bisector for right ear
+t 500 r s17 180 p12 p2 p14 // f7
+b3d s3 s4 // bisector for left ear
+t 500 r s26 180 p3 // f4
+// Fold back
+by2d p10 p11
+t 500 r s28 -180 p8 p1 p10 p0 // f12 f13
+b2d s28 s1 // bisector for right ear
+t 500 r s31 -180 p1 // f12
+b2d s14 s29 // bisector for left ear
+t 500 r s33 180 p0 // f15
+// Mark horizontal fold, through the corners
+by3d p15 p14
+// Open the hat and flatten it the other way: s15 and s11 don't turn at the same speed
+t 500 r s15 109.47 p4 p5 p13 p7 p20 p25 p26 r s11 90 p1 p2 p14 p17 p11 p12 p21 p23
+t 500 r s15 70.53 p4 p5 p13 p7 p20 p25 p26 r s11 90 p1 p2 p14 p17 p11 p12 p21 p23
+// Mark the fold of the tips, through p14 p15
+p3d s13 p14
+// Fold front
+t 500 r s51 -180 p11 p12 p1 p2
+// Fold back
+t 500 r s51 180 p9 p10 p0 p3
+// Open again, p29 p30 p33 follow both rotations
+t 500 r s15 -90 p4 p5 p7 p13 p20 p25 p26 p27 p28 p34 r s11 -109.47 p1 p2 p11 p12 p14 p17 p21 p23 p32 p29 p30 p33 a p29 p30 p33
+snap // off: p29 p30 p33 are not exact yet, p32 must not be pulled onto them
+t 500 r s15 -90 p4 p5 p7 p13 p20 p25 p26 p27 p28 p34 r s11 -70.53 p1 p2 p11 p12 p14 p17 p21 p23 p32 p29 p30 p33 a p29 p30 p33
+mop p32 p29 p30 p33 // exactly flat
+snap // on
+t 200 tx 30 // tilt to front
+// Open the boat: the hull turns on the bottom line, the sail stands still, bow and stern follow
+t 1000 r s38 -130 p4 p5 p13 p27 p28 p29 p30 p33 p34 r s41 -130 p16 p31 p32 a p11 p10 p1 p0 mos s60 p1 mos s29 p0 mop p11 p12 mop p10 p9 mop p1 p2 mop p0 p3
+// Show
+iao
+t 1000 z 0.5 0 0
+t 1000 fit
+iao
+t 1000 ty 360

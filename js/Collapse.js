@@ -69,23 +69,6 @@ export function collapseDistance(a, b, p) {
     return Segment.CCWFlat(a, b, p) / Math.hypot(b.xf - a.xf, b.yf - a.yf);
 }
 
-// Part common to two convex polygons, both counterclockwise
-function collapseIntersection(polygon, other) {
-    let points = polygon;
-    for (let i = 0; i < other.length && points.length > 2; i++) {
-        const a = other[i], b = other[(i + 1) % other.length];
-        const kept = [];
-        points.forEach((p, j) => {
-            const q = points[(j + 1) % points.length];
-            const d = collapseDistance(a, b, p), e = collapseDistance(a, b, q);
-            if (d >= 0) kept.push(p);
-            if (d * e < 0) kept.push({xf: p.xf + d / (d - e) * (q.xf - p.xf), yf: p.yf + d / (d - e) * (q.yf - p.yf)});
-        });
-        points = kept;
-    }
-    return points.length > 2 ? points : [];
-}
-
 // Does ab go through the inside of a convex counterclockwise polygon?
 function collapseCrosses(polygon, a, b) {
     let from = 0, to = 1;
@@ -175,7 +158,7 @@ class LayerOrder {
         polygons.forEach((polygon, i) => {
             this.checkTime();
             for (let j = i + 1; j < this.count; j++) {
-                const common = collapseIntersection(polygon, polygons[j]);
+                const common = Face.intersection2d(polygon, polygons[j]);
                 if (Math.abs(Face.area2dFlat(common)) <= COLLAPSE_AREA) continue;
                 this.ids.set(i * this.count + j, commons.length);
                 commons.push({i, j, common});
@@ -187,7 +170,7 @@ class LayerOrder {
             this.checkTime();
             for (let k = j + 1; k < this.count; k++) {
                 const jk = this.pair(j, k), ki = this.pair(k, i);
-                if (jk && ki && Math.abs(Face.area2dFlat(collapseIntersection(common, polygons[k]))) > COLLAPSE_AREA) {
+                if (jk && ki && Math.abs(Face.area2dFlat(Face.intersection2d(common, polygons[k]))) > COLLAPSE_AREA) {
                     this.add('cycle', this.pair(i, j), jk, ki);
                 }
             }

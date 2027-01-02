@@ -19,6 +19,24 @@ export class Face {
         return area / 2;
     }
 
+    // Part common to two convex polygons, both counterclockwise
+    static intersection2d(polygon, other) {
+        let points = polygon;
+        for (let i = 0; i < other.length && points.length > 2; i++) {
+            const a = other[i], b = other[(i + 1) % other.length];
+            const kept = [];
+            points.forEach((p, j) => {
+                const q = points[(j + 1) % points.length];
+                // Positive on the left of ab
+                const d = -Face.distance2dLineToPoint(a, b, p), e = -Face.distance2dLineToPoint(a, b, q);
+                if (d >= 0) kept.push(p);
+                if (d * e < 0) kept.push({xf: p.xf + d / (d - e) * (q.xf - p.xf), yf: p.yf + d / (d - e) * (q.yf - p.yf)});
+            });
+            points = kept;
+        }
+        return points.length > 2 ? points : [];
+    }
+
     // All turns the same way (colinear vertices ignored)
     static isConvex2d(face) {
         const pts = face.points;
