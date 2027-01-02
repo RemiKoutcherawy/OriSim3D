@@ -20,7 +20,9 @@ export class Helper {
         this.view2d = view2d;
         this.currentCanvas = undefined;
         this.orbiting = false;
+        // Times of the last click on a point, and of the last click on the empty view: a double click needs the same kind twice
         this.touchTime = 0;
+        this.viewClickTime = 0;
         this.lastClickPoints = [];
         this.pointerType = 'mouse';
         // Mouse coordinates, first and current
@@ -147,7 +149,6 @@ export class Helper {
         this.upFaces = [];
         this.downFaces = [];
         this.label = undefined;
-        this.currentSegment = undefined;
         this.moving = false;
         this.orbiting = false;
     }
@@ -281,7 +282,6 @@ export class Helper {
         this.model.hover2d3d(points, segments, faces);
         this.currentX = x;
         this.currentY = y;
-        this.currentSegment = segments[0];
         this.label = undefined;
 
         if (this.downPoint) {
@@ -717,8 +717,8 @@ export class Helper {
     }
 
     doubleClick2d() {
-        if (Date.now() - this.touchTime < 400) this.view2d.resetZoom();
-        this.touchTime = Date.now();
+        if (Date.now() - this.viewClickTime < 400) this.view2d.resetZoom();
+        this.viewClickTime = Date.now();
     }
 
     wheel2d(event) {
@@ -783,8 +783,8 @@ export class Helper {
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas);
         this.orbiting = event.button === 1 || event.shiftKey || (points.length === 0 && segments.length === 0 && faces.length === 0);
-        // Turning the view must not fold or crease what is under the pointer
-        if (this.orbiting) this.down([], [], [], xCanvas, yCanvas);
+        // Turning or moving the view must not fold or crease what is under the pointer
+        if (this.orbiting || event.button > 0) this.down([], [], [], xCanvas, yCanvas);
         else this.down(points, segments, faces, xCanvas, yCanvas);
     }
 
@@ -816,10 +816,17 @@ export class Helper {
     }
     // Up on 3d overlay
     up3d(event) {
+        // Middle and right buttons only move the view, as in 2d
+        if (event.button > 0) {
+            this.out();
+            return;
+        }
         const {xCanvas, yCanvas} = this.eventCanvas3d(event);
         const {points, segments, faces} = this.search3d(xCanvas, yCanvas);
+        // A drag ending on the empty view, a turn of the view for one, is not a click
+        const wasClick = this.isClick();
         this.up(points, segments, faces);
-        if (points.length === 0 && segments.length === 0 && faces.length === 0) {
+        if (wasClick && points.length === 0 && segments.length === 0 && faces.length === 0) {
             this.doubleClick();
         }
     }
@@ -885,12 +892,12 @@ export class Helper {
     }
 
     doubleClick() {
-        if (Date.now() - this.touchTime < 400) {
+        if (Date.now() - this.viewClickTime < 400) {
             this.view3d.angleX = this.view3d.angleY = this.view3d.angleZ = 0;
             this.view3d.translationX = this.view3d.translationY = 0;
             this.view3d.scale = 1;
             this.command.command('fit');
         }
-        this.touchTime = Date.now();
+        this.viewClickTime = Date.now();
     }
 }

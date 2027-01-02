@@ -1150,6 +1150,85 @@ describe("Helper Tests", () => {
     assertEquals(strokeStyle, "orange");
   });
 
+  it("right or middle button in 3d never starts a gesture on the paper", () => {
+    const { model, command, helper } = setup();
+    const cmd = captureCmd(command);
+    const view3d = new MockView3d(model);
+    // deno-lint-ignore no-explicit-any
+    helper.view3d = view3d as any;
+    // deno-lint-ignore no-explicit-any
+    helper.eventCanvas3d = (e: any) => e;
+    const [p0, p1] = model.points;
+    // deno-lint-ignore no-explicit-any
+    helper.search3d = () => ({ points: [], segments: [], faces: [model.faces[0]] } as any);
+    // deno-lint-ignore no-explicit-any
+    helper.down3d({ button: 2, shiftKey: false, xCanvas: 0, yCanvas: 0 } as any);
+    assertEquals(helper.downFace, undefined);
+    helper.currentX = 300;
+    // deno-lint-ignore no-explicit-any
+    helper.search3d = () => ({ points: [p1], segments: [], faces: [] } as any);
+    // deno-lint-ignore no-explicit-any
+    helper.up3d({ button: 2, xCanvas: 300, yCanvas: 0 } as any);
+    assertEquals(cmd.length, 0);
+    assertEquals(p0.select, false);
+  });
+
+  it("a click on a point then on the empty 3d view does not reset the view", () => {
+    const { model, helper } = setup();
+    const view3d = new MockView3d(model);
+    // deno-lint-ignore no-explicit-any
+    helper.view3d = view3d as any;
+    // deno-lint-ignore no-explicit-any
+    helper.eventCanvas3d = (e: any) => e;
+    // deno-lint-ignore no-explicit-any
+    (view3d as any).angleX = 30;
+    const p0 = model.points[0];
+    helper.currentCanvas = "3d";
+    // deno-lint-ignore no-explicit-any
+    helper.search3d = () => ({ points: [p0], segments: [], faces: [] } as any);
+    // deno-lint-ignore no-explicit-any
+    helper.down3d({ button: 0, shiftKey: false, xCanvas: 0, yCanvas: 0 } as any);
+    // deno-lint-ignore no-explicit-any
+    helper.up3d({ button: 0, xCanvas: 0, yCanvas: 0 } as any);
+    // deno-lint-ignore no-explicit-any
+    helper.search3d = () => ({ points: [], segments: [], faces: [] } as any);
+    // deno-lint-ignore no-explicit-any
+    helper.down3d({ button: 0, shiftKey: false, xCanvas: 0, yCanvas: 0 } as any);
+    // deno-lint-ignore no-explicit-any
+    helper.up3d({ button: 0, xCanvas: 0, yCanvas: 0 } as any);
+    // deno-lint-ignore no-explicit-any
+    assertEquals((view3d as any).angleX, 30);
+  });
+
+  it("two clicks on the empty 3d view reset it, a turn of the view does not count as one", () => {
+    const { model, command, helper } = setup();
+    const cmd = captureCmd(command);
+    const view3d = new MockView3d(model);
+    // deno-lint-ignore no-explicit-any
+    helper.view3d = view3d as any;
+    // deno-lint-ignore no-explicit-any
+    helper.eventCanvas3d = (e: any) => e;
+    // deno-lint-ignore no-explicit-any
+    helper.search3d = () => ({ points: [], segments: [], faces: [] } as any);
+    // deno-lint-ignore no-explicit-any
+    (view3d as any).angleX = 30;
+    // deno-lint-ignore no-explicit-any
+    const click = () => { helper.down3d({ button: 0, shiftKey: false, xCanvas: 0, yCanvas: 0 } as any); helper.up3d({ button: 0, xCanvas: 0, yCanvas: 0 } as any); };
+    // A turn of the view, far from a click
+    // deno-lint-ignore no-explicit-any
+    helper.down3d({ button: 0, shiftKey: false, xCanvas: 0, yCanvas: 0 } as any);
+    // deno-lint-ignore no-explicit-any
+    helper.currentX = 200;
+    // deno-lint-ignore no-explicit-any
+    helper.up3d({ button: 0, xCanvas: 200, yCanvas: 0 } as any);
+    click();
+    assertEquals(cmd.includes("fit"), false);
+    click();
+    assertEquals(cmd.includes("fit"), true);
+    // deno-lint-ignore no-explicit-any
+    assertEquals((view3d as any).angleX, 0);
+  });
+
   it("orbiting is locked at pointerdown in 3d", () => {
     const { model, helper } = setup();
     const view3d = new MockView3d(model);

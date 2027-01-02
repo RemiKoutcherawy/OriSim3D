@@ -95,11 +95,6 @@ export class Model {
         this.firstHit(points, segments, faces).forEach((o) => { o.hover = true; });
     }
 
-    // Handle click2d3d on points, segments, faces 2d and 3d
-    click2d3d(points, segments, faces) {
-        this.firstHit(points, segments, faces).forEach((o) => { o.select = !o.select; });
-    }
-
     // Index of Point or Segment or Face
     indexOf(object) {
         if (object instanceof Point) return this.points.indexOf(object);
